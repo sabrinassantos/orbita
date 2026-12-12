@@ -1,0 +1,31 @@
+schema: spec-driven
+
+context: |
+  Órbita: plataforma de IA com três frentes (Gateway, Office, Dev). Desafio Tech Lead DBuilder, prazo de 1 semana.
+  Antes de criar qualquer artefato, leia estes arquivos do repositório:
+    - docs/decisoes-mva.md (decisões fechadas: stack, regras de rota, orçamento, PII, auditoria, evals, protótipos)
+    - GLOSSARY.md (vocabulário do domínio; use esses termos e evite os listados em _Avoid_)
+    - docs/adr/ (ADR-001 provedor agnóstico, ADR-002 isolamento multi-tenant, ADR-003 agentes publicáveis, ADR-004 auditoria imutável)
+  Se uma decisão não estiver nesses arquivos, pergunte em vez de inventar.
+  Escreva specs, proposals, designs e tasks em pt-BR. Nomes de código em inglês.
+  Prioridade se o tempo apertar: Gateway, arquitetura, protótipos, roadmap.
+
+rules:
+  proposal:
+    - Sempre declarar o que está fora de escopo e por quê.
+    - Declarar quais decisões de docs/decisoes-mva.md a change implementa.
+    - Incluir a seção "Histórias de usuário", cada uma no formato "Como <papel>, quero <objetivo>, para <benefício>" com critérios de aceite. Usar os papéis do domínio (membro, tenant_admin, operação da Órbita, desenvolvedor).
+    - Listar as capacidades que a change cria ou altera, uma por spec. Esta lista é o ponto de revisão da granularidade.
+  specs:
+    - Uma spec por capacidade, com poucos requisitos (em torno de 5 a 10). Se crescer demais, dividir. Se a capacidade já existe em openspec/specs, alterar em vez de criar outra.
+    - Cada requisito indica a história de usuário a que atende.
+    - Requisitos em formato dado/quando/então, verificáveis por teste automatizado.
+    - Usar os termos de GLOSSARY.md (Tenant, Plano, Cota, Teto da equipe, Alias de modelo).
+    - Todo endpoint que lê dados de tenant tem um cenário de isolamento entre tenants.
+  design:
+    - Respeitar as costuras e práticas de "Preparação para escalar" em docs/decisoes-mva.md.
+  tasks:
+    - Agrupar as tarefas por história de usuário, com o título da história como cabeçalho do grupo.
+    - Quebrar em blocos de no máximo 2 horas.
+    - Incluir tarefa de teste para cada requisito.
+    - Última tarefa de cada change, atualizar o AI-LOG.md.

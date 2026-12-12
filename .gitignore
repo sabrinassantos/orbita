@@ -1,0 +1,48 @@
+# Segredos e configuração local (nunca versionar chaves de API)
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+secrets.json
+appsettings.Local.json
+appsettings.*.Local.json
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.userprefs
+.vs/
+TestResults/
+*.trx
+coverage/
+*.coverage
+*.nupkg
+publish/
+artifacts/
+
+# Node / front-end (se usado nos protótipos)
+node_modules/
+dist/
+npm-debug.log*
+
+# Docker (dados locais)
+infra/**/data/
+pgdata/
+
+# Resultados de evals gerados localmente (os relatórios curados vão em docs/)
+evals/results/
+evals/.cache/
+
+# IDEs e sistema
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+
+# Claude Code (configuração local)
+.claude/settings.local.json
