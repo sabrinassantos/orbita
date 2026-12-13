@@ -2,7 +2,7 @@ using System.Text.Json;
 using Orbita.Gateway.Api.Anthropic;
 using Orbita.Gateway.Core.Pipeline;
 
-namespace Orbita.Gateway.IntegrationTests.Api;
+namespace Orbita.Gateway.UnitTests.Api;
 
 public class RoutingMapperTests
 {

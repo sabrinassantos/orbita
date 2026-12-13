@@ -51,11 +51,11 @@ public class SimulatedTests
     }
 
     [Fact]
-    public void Calls_are_counted()
+    public async Task Calls_are_counted()
     {
         var options = new SimulatedOptions();
         var client = new SimulatedChatClient(options);
-        client.GetResponseAsync(Input).GetAwaiter().GetResult();
+        await client.GetResponseAsync(Input);
         Assert.Equal(1, options.Calls);
     }
 }

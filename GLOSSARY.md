@@ -22,6 +22,10 @@ _Avoid_: Requisição, request
 Uma das três linhas de produto da Órbita: Gateway, Office ou Dev.
 _Avoid_: Módulo, produto
 
+**Sem Frente**:
+Estado de um **Pedido** cuja **Aplicação cliente** não pertence a nenhuma **Frente** (por exemplo, o SDK chamando o Gateway direto). É aceito, e aparece como Frente nula na **Trilha de auditoria** e como `sem_frente` nas métricas.
+_Avoid_: Frente desconhecida, anônima
+
 **Equipe**:
 Grupo de **Usuários** dentro de um **Tenant**. Cada **Usuário** pertence a exatamente uma.
 _Avoid_: Time, squad, departamento
@@ -45,7 +49,7 @@ Lista de **Aliases de modelo** com provedor, modelo no provedor, preços e limit
 _Avoid_: Registro de modelos
 
 **Rota**:
-Escolha do **Alias de modelo** para um pedido, com o motivo registrado.
+Escolha do **Alias de modelo** para um pedido, com o motivo registrado. O cliente pode pedir um alias explícito ou o alias reservado `orbita-auto`, que deixa a Órbita escolher entre `orbita-economico` e `orbita-premium`.
 _Avoid_: Roteamento (para o resultado), decisão de modelo
 
 ### Orçamento
@@ -83,6 +87,10 @@ _Avoid_: Log, histórico
 **Mascaramento**:
 Troca de CPF, e-mail e segredos de código por tokens antes de o pedido chegar ao **Provedor**. O Gateway desfaz a troca na resposta.
 _Avoid_: Anonimização, redação
+
+**Feature flag**:
+Chave liga/desliga de um comportamento do Gateway, lida da configuração e consultada pelo núcleo por `IFeatureFlags`. No MVA há duas, ambas ligadas por padrão e iguais para todos os **Tenants**: `BudgetBlocking` (desligada, o estouro do limite só avisa, sem bloquear) e `SecretMasking` (desligada, só os segredos de código deixam de ser mascarados; CPF e e-mail seguem sempre mascarados).
+_Avoid_: Toggle, flag de tenant, configuração
 
 ### Qualidade
 

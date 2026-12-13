@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
+using Microsoft.FeatureManagement;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Orbita.Gateway.Api.Anthropic;
 using Orbita.Gateway.Api.Auth;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
+using Orbita.Gateway.Core.Features;
 using Orbita.Gateway.Core.Pipeline;
 using Orbita.Gateway.Core.Providers;
 using Orbita.Gateway.Core.Routing;
@@ -50,6 +52,10 @@ public static class ServiceRegistration
         services.AddSingleton<IChatClientFactory, ChatClientFactory>();
         services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions());
 
+        // Feature flags: seção FeatureManagement, sem cache próprio. Validadas na inicialização (FeatureFlagsStartupCheck).
+        services.AddFeatureManagement();
+        services.AddSingleton<IFeatureFlags, ConfigurationFeatureFlags>();
+
         // Pipeline: a ordem de registro é a ordem de execução. As changes 2 a 4 inserem rota, orçamento, PII e auditoria.
         services.AddSingleton<IPipelineStep, ResolveUserStep>();
         services.AddSingleton<IPipelineStep, StreamingStep>();
@@ -60,6 +66,7 @@ public static class ServiceRegistration
         services.AddSingleton<MessagePipeline>();
 
         services.AddHostedService<StartupValidation>();
+        services.AddHostedService<FeatureFlagsStartupCheck>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

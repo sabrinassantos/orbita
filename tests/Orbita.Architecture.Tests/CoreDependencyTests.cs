@@ -14,6 +14,7 @@ public class CoreDependencyTests
         "OpenAI",
         "Microsoft.EntityFrameworkCore",
         "Npgsql",
+        "Microsoft.FeatureManagement",
         "Orbita.Providers",
         "Orbita.Gateway.Data",
         "Orbita.Gateway.Api",
