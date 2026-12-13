@@ -1,0 +1,76 @@
+name: orbita
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: orbita
+      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d orbita"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+
+  # Aplica db/migrations com o papel dono. O seed (db/seed) só entra em desenvolvimento e testes.
+  migrate:
+    image: flyway/flyway:11
+    command: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/orbita
+      FLYWAY_USER: orbita_owner
+      FLYWAY_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
+      FLYWAY_PLACEHOLDERS_ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+      FLYWAY_LOCATIONS: ${ORBITA_MIGRATE_LOCATIONS:-filesystem:/flyway/sql/migrations,filesystem:/flyway/sql/seed}
+    volumes:
+      - ./db/migrations:/flyway/sql/migrations:ro
+      - ./db/seed:/flyway/sql/seed:ro
+
+  gateway:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # Desenvolvimento: habilita o /dev/token e aceita preço "a preencher" (com aviso).
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Orbita: Host=postgres;Port=5432;Database=orbita;Username=orbita_app;Password=${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+      Auth__DevSigning__PrivateKeyPath: /data/dev-keys/dev-signing.pem
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    volumes:
+      - devkeys:/data/dev-keys
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health/ready HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \" 200 \" <&3'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tests:
+    profiles: ["tests"]
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.tests
+    environment:
+      ORBITA_TEST_DB_HOST: postgres
+      ORBITA_TEST_DB_PORT: "5432"
+      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
+      ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  devkeys:

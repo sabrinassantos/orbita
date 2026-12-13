@@ -46,3 +46,7 @@ Thumbs.db
 
 # Claude Code (configuração local)
 .claude/settings.local.json
+
+# Chave de dev do /dev/token
+.dev-keys/
+*.pem

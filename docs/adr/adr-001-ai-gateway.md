@@ -82,7 +82,9 @@ Adaptadores de saída ── Anthropic │ Simulated (MVA) │ Foundry (Fase 2) 
 
 - **Conteúdo da conversa:** tipos do Microsoft.Extensions.AI (`ChatMessage`, `ChatOptions`, `ChatResponse`, `ChatResponseUpdate`, `UsageDetails`).
 - **Metadados da Órbita:** `TenantContext` (tenant, equipe, usuário, frente), `ModelAlias`, `RouteDecision` (modelo escolhido e motivo), `CostEstimate`.
-- O pipeline nunca lê nem escreve campos específicos de um provedor.
+- O pipeline nunca lê nem escreve campos específicos de um provedor. O motivo de término da resposta, por exemplo, vive no vocabulário do `IChatClient`; só a borda do formato de entrada o converte para `stop_reason` (Anthropic).
+- **Erros canônicos.** O núcleo só conhece status e código estável (`provider_error`, `provider_timeout`, `provider_rate_limited`, `streaming_not_supported`...). O adaptador de saída converte o erro do seu provedor para o código canônico, e a borda do formato de entrada o renderiza (no MVA, uma função para o formato Anthropic, com `error.code` e o header `x-orbita-error-code`). Quando existir um segundo formato de entrada, ele ganha a sua própria tradução, sem tocar no núcleo.
+- **Streaming fora do MVA.** O pipeline recusa `stream: true` com `400 streaming_not_supported`, logo após a autenticação e com auditoria sem conteúdo. Os itens deste ADR que citam streaming (uso no último `ChatResponseUpdate`, retry antes do primeiro byte, teste de contrato com o SDK oficial em streaming) valem a partir da Fase 1.
 
 ### 3. Catálogo de modelos
 
@@ -129,7 +131,8 @@ Clientes e políticas usam **aliases da Órbita**. Só o catálogo sabe qual pro
 1. **Teste de arquitetura** (ArchUnitNET ou NetArchTest): o build falha se `Orbita.Gateway.Core` referenciar `Anthropic`, `OpenAI` ou qualquer pacote `Orbita.Providers.*`.
 2. **Suíte de integração parametrizada por catálogo:** os mesmos testes rodam com um catálogo `simulado-como-anthropic` e outro `simulado-como-openai`, e devem produzir as mesmas decisões de rota, orçamento, PII e auditoria.
 3. **Testes de contrato por adaptador:** cada adaptador real passa pela mesma bateria de testes (texto, streaming, uso de tokens, erro do provedor), rodada sob demanda com a chave real.
-4. **Teste de contrato de entrada:** o SDK oficial da Anthropic para C#, apontado para o Gateway, funciona com e sem streaming.
+4. **Teste de contrato de entrada:** o SDK oficial da Anthropic para C#, apontado para o Gateway, funciona com e sem streaming. No MVA só sem streaming; a CLI Dev, que usa o SDK, já exercita esse caminho.
+5. **Teste de provedor de formato diferente:** o Simulated finge um provedor cujo motivo de término e uso de tokens não seguem o vocabulário da Anthropic (por exemplo, `length` em vez de `max_tokens`), e o teste confere que a resposta chega ao cliente no formato Anthropic correto.
 
 ## O que trocamos (trade-offs)
 
@@ -143,7 +146,7 @@ Clientes e políticas usam **aliases da Órbita**. Só o catálogo sabe qual pro
 
 ## Riscos
 
-- **Fidelidade do streaming com tools para o Claude Code.** O Claude Code depende de eventos de streaming com chamadas de tool. Converter esses eventos para o modelo canônico e de volta é a parte mais arriscada da decisão.
+- **Fidelidade do streaming com tools para o Claude Code.** (Fora do MVA: Claude Code, Codex e Cursor recebem `400 streaming_not_supported` até a Fase 1.) O Claude Code depende de eventos de streaming com chamadas de tool. Converter esses eventos para o modelo canônico e de volta é a parte mais arriscada da decisão.
   - *Mitigação:* teste de contrato com o SDK oficial em streaming e um teste de fumaça com o Claude Code.
   - *Plano B:* um modo de "mesmo formato" quando a entrada e o provedor falam o mesmo protocolo. O corpo é repassado quase intacto, mas o pipeline continua aplicando PII, rota, orçamento e auditoria sobre a visão canônica. O modo é registrado neste ADR se for necessário.
 - **A troca de provedor muda o comportamento, mesmo sem mudar o código.** Qualidade, tokenização e custo variam entre provedores. *Mitigação:* os evals de qualidade rodam sempre que o catálogo muda.
@@ -157,8 +160,7 @@ Clientes e políticas usam **aliases da Órbita**. Só o catálogo sabe qual pro
 | Adaptadores referenciados no `Program.cs` | Adaptadores carregados como plugins | Mais de 4 provedores ou adaptadores mantidos por terceiros |
 | Um provedor por alias | Failover e balanceamento entre provedores por alias | Primeiro incidente de indisponibilidade afetando clientes |
 | Só o formato da Anthropic na entrada, em uma pasta do `Api` | Adaptador de entrada no formato OpenAI, em projeto próprio | Primeiro cliente com ferramentas que só falam o formato OpenAI |
-| Sem limite de pedidos simultâneos por Usuário | Limite de concorrência por Usuário | Primeiro Tenant externo (Fase 2) |
-| Sem rate limit por Tenant | Rate limit por Tenant | Primeiro SLA contratado |
+| Rate limit e limite de simultâneos, ambos por Usuário e contados no Postgres (Reservas na janela e em aberto), com folga pequena sob concorrência | Rate limit por Tenant (teto agregado), limite por Plano, contador atômico com lock ou Redis | Primeiro SLA contratado (Tenant), ou folga observada acima do tolerável |
 | Sem idempotência (pedido repetido é cobrado duas vezes) | `Idempotency-Key` opcional, com `409` e `422` e sem reenviar a resposta (Fase 1); reenvio da resposta depois, com decisão sobre conteúdo (Fase 2) | Retries do cliente acima de um limite no piloto, ou o faturamento por uso, o que vier primeiro |
 | Retry simples e sem circuit breaker | Circuit breaker e failover entre provedores | Primeiro incidente de indisponibilidade afetando clientes (Fase 3) |
 

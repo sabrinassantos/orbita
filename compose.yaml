@@ -1,0 +1,4 @@
+# Atalho: o compose real fica em infra/. Use `docker compose ...` na raiz.
+include:
+  - path: infra/docker-compose.yml
+    project_directory: .

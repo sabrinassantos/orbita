@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.git/
+.env
+.dev-keys/
+*.pptx
+*.docx
+*.txt

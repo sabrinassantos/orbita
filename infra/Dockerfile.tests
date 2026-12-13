@@ -1,0 +1,5 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /src
+COPY . .
+RUN dotnet restore Orbita.sln
+ENTRYPOINT ["dotnet", "test", "Orbita.sln", "--no-restore", "--logger", "console;verbosity=normal"]
