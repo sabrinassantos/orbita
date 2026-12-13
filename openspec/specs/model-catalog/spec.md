@@ -29,15 +29,15 @@ Atende à história 6. O Gateway SHALL falhar na inicialização se um alias apo
 - **THEN** o Gateway inicia e registra um aviso, sem expor valores secretos
 
 ### Requirement: GET /v1/models lista só os aliases do Plano
-Atende à história 2. O Gateway SHALL responder `GET /v1/models` a um Usuário autenticado com os Aliases de modelo permitidos pelo seu Plano, no formato de lista de modelos da Anthropic, usando o alias como `id`. O resultado SHALL vir do Plano no banco, nunca do token.
+Atende à história 3. O Gateway SHALL responder `GET /v1/models` a um Usuário autenticado com os Aliases de modelo permitidos pelo seu Plano, no formato de lista de modelos da Anthropic, usando o alias como `id`, mais o alias reservado `orbita-auto`, que não depende do Plano. O resultado SHALL vir do Plano no banco, nunca do token.
 
 #### Scenario: Plano básico
 - **WHEN** Ana lista os modelos
-- **THEN** a resposta traz só `orbita-economico`
+- **THEN** a resposta traz `orbita-auto` e `orbita-economico`, e não traz `orbita-premium`
 
 #### Scenario: Plano premium
 - **WHEN** Bruno lista os modelos
-- **THEN** a resposta traz `orbita-economico` e `orbita-premium`
+- **THEN** a resposta traz `orbita-auto`, `orbita-economico` e `orbita-premium`
 
 #### Scenario: Isolamento entre Tenants
 - **GIVEN** o Plano premium de `acme` com mais aliases que o básico de `vertice`
