@@ -3,6 +3,7 @@ using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Costing;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Providers;
+using Orbita.Gateway.Core.Routing;
 using Orbita.Gateway.Core.Tenancy;
 
 namespace Orbita.Gateway.Core.Pipeline;
@@ -18,6 +19,9 @@ public sealed class MessageRequest
     public IList<ChatMessage> Messages { get; init; } = [];
     public ChatOptions Options { get; init; } = new();
     public bool HasUnsupportedContent { get; init; }
+
+    /// <summary>O pedido traz ao menos uma definição de <c>tools</c>. No MVA serve só de sinal da Rota.</summary>
+    public bool HasTools { get; init; }
 }
 
 public sealed class RequestContext(string requestId, Caller caller, MessageRequest request)
@@ -28,6 +32,8 @@ public sealed class RequestContext(string requestId, Caller caller, MessageReque
 
     public UserInfo? User { get; set; }
     public ModelDefinition? Model { get; set; }
+    public RouteDecision? Route { get; set; }
+    public int? EstimatedInputTokens { get; set; }
     public ChatResponse? Response { get; set; }
     public TokenUsage? Usage { get; set; }
     public decimal? Cost { get; set; }
@@ -82,25 +88,6 @@ public sealed class ValidateRequestStep : IPipelineStep
             r.Options.MaxOutputTokens is null or <= 0 ? CanonicalError.InvalidRequest("O campo 'max_tokens' é obrigatório e deve ser positivo.") :
             r.HasUnsupportedContent ? CanonicalError.UnsupportedContent() : null;
         return Task.FromResult(error);
-    }
-}
-
-public sealed class AliasStep(ICatalogStore catalog) : IPipelineStep
-{
-    public Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
-    {
-        var alias = context.Request.Model!;
-        context.Model = catalog.Find(alias);
-        return Task.FromResult(context.Model is null ? CanonicalError.UnknownModel(alias) : null);
-    }
-}
-
-public sealed class PlanStep : IPipelineStep
-{
-    public Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
-    {
-        var alias = context.Model!.Alias;
-        return Task.FromResult(context.User!.Plan.AllowedAliases.Contains(alias) ? null : CanonicalError.AliasNotAllowed(alias));
     }
 }
 

@@ -18,6 +18,9 @@ public sealed class SimulatedOptions
     /// <summary>Finge um provedor que reporta o uso em contadores próprios (prompt_tokens/completion_tokens).</summary>
     public bool UsageInAdditionalCounts { get; set; }
 
+    /// <summary>Modelo no provedor recebido na última chamada (para testes de Rota).</summary>
+    public string? LastModelId { get; internal set; }
+
     private long _calls;
     /// <summary>Quantas vezes o provedor foi chamado (usado por testes para provar que não houve chamada).</summary>
     public long Calls => Interlocked.Read(ref _calls);
@@ -31,6 +34,7 @@ public sealed class SimulatedChatClient(SimulatedOptions options) : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? chatOptions = null, CancellationToken cancellationToken = default)
     {
         options.CountCall();
+        options.LastModelId = chatOptions?.ModelId;
         if (options.Delay > TimeSpan.Zero) await Task.Delay(options.Delay, cancellationToken);
         if (options.FailWith is { } error) throw new CanonicalErrorException(error);
 

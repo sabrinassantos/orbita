@@ -12,6 +12,7 @@ public sealed record CanonicalError(int Status, string Code, string Message)
     public static CanonicalError UnknownModel(string alias) => new(400, "unknown_model", $"Alias de modelo desconhecido: '{alias}'.");
     public static CanonicalError StreamingNotSupported() => new(400, "streaming_not_supported", "Streaming não é suportado nesta versão.");
     public static CanonicalError UnsupportedContent() => new(400, "unsupported_content", "Só blocos de texto são suportados.");
+    public static CanonicalError ContextTooLarge(int estimated, int max) => new(400, "context_too_large", $"O prompt estimado ({estimated} tokens) passa do limite de entrada do modelo ({max}).");
     public static CanonicalError AliasNotAllowed(string alias) => new(403, "alias_not_allowed", $"O Plano do usuário não permite o alias '{alias}'.");
     public static CanonicalError ProviderError() => new(502, "provider_error", "Erro no provedor do modelo.");
     public static CanonicalError ProviderTimeout() => new(504, "provider_timeout", "O provedor do modelo não respondeu a tempo.");

@@ -8,6 +8,7 @@ using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
 using Orbita.Gateway.Core.Providers;
+using Orbita.Gateway.Core.Routing;
 using Orbita.Gateway.Core.Tenancy;
 using Orbita.Gateway.Data.Persistence;
 using Orbita.Providers.Simulated;
@@ -47,13 +48,14 @@ public static class ServiceRegistration
             return new InMemoryCatalogStore(result.Models);
         });
         services.AddSingleton<IChatClientFactory, ChatClientFactory>();
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions());
 
         // Pipeline: a ordem de registro é a ordem de execução. As changes 2 a 4 inserem rota, orçamento, PII e auditoria.
         services.AddSingleton<IPipelineStep, ResolveUserStep>();
         services.AddSingleton<IPipelineStep, StreamingStep>();
         services.AddSingleton<IPipelineStep, ValidateRequestStep>();
-        services.AddSingleton<IPipelineStep, AliasStep>();
-        services.AddSingleton<IPipelineStep, PlanStep>();
+        services.AddSingleton<IPipelineStep, RouteStep>();
+        services.AddSingleton<IPipelineStep, InputSizeStep>();
         services.AddSingleton<IPipelineStep, ProviderCallStep>();
         services.AddSingleton<MessagePipeline>();
 
@@ -107,12 +109,14 @@ public static class ServiceRegistration
     }
 
     /// <summary>Falha cedo: autenticação e Catálogo inválidos impedem a inicialização.</summary>
-    private sealed class StartupValidation(AuthKeys keys, ICatalogStore catalog) : IHostedService
+    private sealed class StartupValidation(AuthKeys keys, ICatalogStore catalog, RoutingOptions routing) : IHostedService
     {
         public Task StartAsync(CancellationToken cancellationToken)
         {
             _ = keys;
-            _ = catalog.All;
+            var errors = routing.Validate(catalog.All.Select(m => m.Alias).ToList());
+            if (errors.Count > 0)
+                throw new InvalidOperationException("Rota inválida: " + string.Join(" | ", errors));
             return Task.CompletedTask;
         }
 

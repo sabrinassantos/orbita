@@ -7,24 +7,24 @@ public class ModelsAndHealthTests
     private const string DeadDb = "Host=127.0.0.1;Port=1;Database=orbita;Username=x;Password=x;Timeout=1;Command Timeout=1";
 
     [Fact]
-    public async Task Models_basic_plan_lists_only_economic_alias_in_anthropic_format()
+    public async Task Models_basic_plan_lists_auto_and_economic_in_anthropic_format()
     {
         using var factory = new GatewayFactory();
         var r = await factory.ClientWith(factory.Issuer.Ana()).GetModels();
 
         Assert.Equal(200, r.Status);
-        Assert.Equal(["orbita-economico"], r.ModelIds());
+        Assert.Equal(["orbita-auto", "orbita-economico"], r.ModelIds());
         var first = r.Body.GetProperty("data")[0];
         Assert.Equal("model", first.GetProperty("type").GetString());
         Assert.False(r.Body.GetProperty("has_more").GetBoolean());
     }
 
     [Fact]
-    public async Task Models_premium_plan_lists_both_aliases()
+    public async Task Models_premium_plan_lists_auto_economic_and_premium()
     {
         using var factory = new GatewayFactory();
         var r = await factory.ClientWith(factory.Issuer.Bruno()).GetModels();
-        Assert.Equal(["orbita-economico", "orbita-premium"], r.ModelIds());
+        Assert.Equal(["orbita-auto", "orbita-economico", "orbita-premium"], r.ModelIds());
     }
 
     [Fact]

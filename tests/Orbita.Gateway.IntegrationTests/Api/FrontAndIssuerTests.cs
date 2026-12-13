@@ -59,8 +59,8 @@ public class FrontAndIssuerTests
     {
         using var factory = new GatewayFactory(issuer);
 
-        Assert.Equal(["orbita-economico"], (await factory.ClientWith(issuer.Ana()).GetModels()).ModelIds());
-        Assert.Equal(["orbita-economico", "orbita-premium"], (await factory.ClientWith(issuer.Bruno()).GetModels()).ModelIds());
+        Assert.Equal(["orbita-auto", "orbita-economico"], (await factory.ClientWith(issuer.Ana()).GetModels()).ModelIds());
+        Assert.Equal(["orbita-auto", "orbita-economico", "orbita-premium"], (await factory.ClientWith(issuer.Bruno()).GetModels()).ModelIds());
         Assert.Equal(200, (await factory.ClientWith(issuer.Ana()).PostMessages(ApiHelpers.Message())).Status);
         Assert.Equal(403, (await factory.ClientWith(issuer.Ana()).PostMessages(ApiHelpers.Message("orbita-premium"))).Status);
         Assert.Equal(401, (await factory.CreateClient().GetModels()).Status);

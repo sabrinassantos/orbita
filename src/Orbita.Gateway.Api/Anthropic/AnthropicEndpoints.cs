@@ -3,6 +3,7 @@ using Orbita.Gateway.Api.Auth;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
+using Orbita.Gateway.Core.Routing;
 using Orbita.Gateway.Core.Tenancy;
 using Microsoft.Extensions.Options;
 
@@ -46,15 +47,17 @@ public static class AnthropicEndpoints
 
         // Só metadados: nunca o conteúdo do prompt nem da resposta.
         log.LogInformation(
-            "pedido request_id={RequestId} tenant_id={TenantId} team_id={TeamId} user_id={UserId} frente={Frente} alias={Alias} status={Status} code={Code}",
+            "pedido request_id={RequestId} tenant_id={TenantId} team_id={TeamId} user_id={UserId} frente={Frente} alias={Alias} route_alias={RouteAlias} route_reason={RouteReason} estimated_input_tokens={EstimatedInputTokens} status={Status} code={Code}",
             requestId, caller.TenantId, context.User?.Team.Id, caller.Sub, caller.Frente ?? "sem_frente",
-            context.Model?.Alias ?? request.Model, error?.Status ?? 200, error?.Code ?? "ok");
+            context.Model?.Alias ?? request.Model, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens, error?.Status ?? 200, error?.Code ?? "ok");
 
-        return error is not null ? Fail(http, error) : Results.Json(AnthropicMapper.ToResponse(context));
+        if (error is not null) return Fail(http, error);
+        RouteHeaders.Write(http, context.Route!);
+        return Results.Json(AnthropicMapper.ToResponse(context));
     }
 
     private static async Task<IResult> Models(
-        HttpContext http, IUserDirectory directory, ICatalogStore catalog, IOptions<AuthOptions> auth, CancellationToken ct)
+        HttpContext http, IUserDirectory directory, ICatalogStore catalog, RoutingOptions routing, IOptions<AuthOptions> auth, CancellationToken ct)
     {
         var caller = CallerAccessor.FromClaims(http.User, auth.Value);
         if (caller is null) return Fail(http, CanonicalError.Unauthenticated());
@@ -62,9 +65,12 @@ public static class AnthropicEndpoints
         var user = await directory.FindAsync(caller.TenantId, caller.Sub, ct);
         if (user is null) return Fail(http, CanonicalError.UserNotProvisioned());
 
+        // orbita-auto é reservado do núcleo e vale para todo Usuário; os demais vêm do Plano.
         var data = catalog.All
             .Where(m => user.Plan.AllowedAliases.Contains(m.Alias))
-            .Select(m => new { type = "model", id = m.Alias, display_name = m.Alias, created_at = "2026-01-01T00:00:00Z" })
+            .Select(m => m.Alias)
+            .Prepend(routing.AutoAlias)
+            .Select(alias => new { type = "model", id = alias, display_name = alias, created_at = "2026-01-01T00:00:00Z" })
             .ToList();
 
         return Results.Json(new

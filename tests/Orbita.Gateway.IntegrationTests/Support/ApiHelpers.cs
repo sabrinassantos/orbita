@@ -37,3 +37,17 @@ public static class ApiHelpers
     public static string[] ModelIds(this ApiResult r) =>
         r.Body.GetProperty("data").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 }
+
+public static class RoutingHelpers
+{
+    private static readonly object[] OneTool = [new { name = "buscar_ata", description = "Busca uma ata", input_schema = new { type = "object" } }];
+
+    /// <summary>Pedido com texto de <paramref name="chars"/> caracteres e, opcionalmente, uma definição de <c>tools</c>.</summary>
+    public static object Request(string model, int chars = 20, bool tools = false) =>
+        tools
+            ? new { model, max_tokens = 256, messages = new[] { new { role = "user", content = new string('a', chars) } }, tools = OneTool }
+            : new { model, max_tokens = 256, messages = new[] { new { role = "user", content = (object)new string('a', chars) } }, tools = (object[]?)null };
+
+    public static string? RouteAlias(this ApiResult r) => r.Header("x-orbita-route-alias");
+    public static string? RouteReason(this ApiResult r) => r.Header("x-orbita-route-reason");
+}

@@ -67,7 +67,7 @@ public class IsolationTests
 
         var calls = Enumerable.Range(0, 40).Select(async i =>
         {
-            var (client, expected) = i % 2 == 0 ? (ana, new[] { "orbita-economico" }) : (bruno, new[] { "orbita-economico", "orbita-premium" });
+            var (client, expected) = i % 2 == 0 ? (ana, new[] { "orbita-auto", "orbita-economico" }) : (bruno, new[] { "orbita-auto", "orbita-economico", "orbita-premium" });
             var r = await client.GetModels();
             Assert.Equal(expected, r.ModelIds());
         });

@@ -54,6 +54,7 @@ public static class AnthropicMapper
             Messages = messages,
             Options = options,
             HasUnsupportedContent = unsupported,
+            HasTools = body.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array && tools.GetArrayLength() > 0,
         };
     }
 

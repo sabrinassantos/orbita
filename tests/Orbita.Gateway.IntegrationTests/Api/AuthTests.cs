@@ -147,11 +147,11 @@ public class AuthTests
             using var factory = new GatewayFactory();
             var client = factory.ClientWith(factory.Issuer.Token(sub, tenant)); // um único token
 
-            Assert.Equal(["orbita-economico"], (await client.GetModels()).ModelIds());
+            Assert.Equal(["orbita-auto", "orbita-economico"], (await client.GetModels()).ModelIds());
 
             await Owner(tenant, $"UPDATE users SET plan_id = '{premium}' WHERE sub = '{sub}'");
 
-            Assert.Equal(["orbita-economico", "orbita-premium"], (await client.GetModels()).ModelIds());
+            Assert.Equal(["orbita-auto", "orbita-economico", "orbita-premium"], (await client.GetModels()).ModelIds());
         }
         finally
         {
@@ -231,7 +231,7 @@ public class AuthTests
         return await TestDb.ScalarLongAsync(conn, "SELECT count(*) FROM users", tx);
     }
 
-    private static async Task Owner(string tenant, string sql)
+    internal static async Task Owner(string tenant, string sql)
     {
         await using var conn = await TestDb.OpenAsync(TestDb.OwnerConnectionString);
         await using var tx = await conn.BeginTransactionAsync();
