@@ -2,13 +2,17 @@ using Orbita.Gateway.Api;
 using Orbita.Gateway.Api.Anthropic;
 using Orbita.Gateway.Api.Auth;
 using Orbita.Gateway.Api.Health;
+using Orbita.Providers.Anthropic;
 using Orbita.Providers.Simulated;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOrbitaGateway();
-// Adaptadores disponíveis no MVA. O Anthropic entra na change gateway-budget.
+// Adaptadores disponíveis no MVA. O Anthropic só é registrado com chave (ANTHROPIC_API_KEY ou user-secrets).
 builder.Services.AddSimulatedProvider("simulated");
+builder.Services.AddAnthropicProvider(
+    builder.Configuration["ANTHROPIC_API_KEY"] ?? builder.Configuration["Anthropic:ApiKey"],
+    builder.Configuration["Anthropic:BaseUrl"]);
 
 var app = builder.Build();
 

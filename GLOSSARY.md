@@ -74,6 +74,14 @@ _Avoid_: Bloqueio de saldo, hold
 **Reserva** que ainda não venceu e, por isso, entra no cálculo do saldo disponível. Uma **Reserva** vencida é ignorada.
 _Avoid_: Reserva ativa, reserva pendente
 
+**Rate limit**:
+Limite de **Pedidos** por **Usuário** nos últimos 60 segundos, igual para todos, contado no Postgres. Passar dele devolve `429 rate_limited` com `retry-after`. É vazão, não gasto: não se confunde com **Cota** nem com **Teto da equipe**.
+_Avoid_: Throttling, quota de requisições
+
+**Limite de pedidos simultâneos**:
+Quantidade máxima de **Reservas vigentes** em aberto de um **Usuário** ao mesmo tempo. Passar dele devolve `429 concurrency_limit_exceeded`.
+_Avoid_: Concorrência máxima, paralelismo
+
 **Liquidação**:
 Troca da **Reserva** pelo custo real depois da resposta, devolvendo a diferença.
 _Avoid_: Acerto, fechamento

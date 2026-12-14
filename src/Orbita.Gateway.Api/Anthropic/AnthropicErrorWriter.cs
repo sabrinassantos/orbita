@@ -20,20 +20,33 @@ public static class AnthropicErrorWriter
         _ => "api_error",
     };
 
-    public static IResult ToResult(CanonicalError error, string requestId) =>
-        Results.Json(
-            new
-            {
-                type = "error",
-                error = new { type = ErrorType(error.Status), code = error.Code, message = error.Message },
-                request_id = requestId,
-            },
+    public const string RetryAfterHeader = "retry-after";
+
+    public static IResult ToResult(CanonicalError error, string requestId)
+    {
+        var detail = new Dictionary<string, object?>
+        {
+            ["type"] = ErrorType(error.Status),
+            ["code"] = error.Code,
+            ["message"] = error.Message,
+        };
+        if (error.Limit is not null) detail["limit"] = error.Limit;
+        return Results.Json(
+            new { type = "error", error = detail, request_id = requestId },
             statusCode: error.Status,
             contentType: "application/json");
+    }
+
+    /// <summary>Escreve os headers do erro (<c>x-orbita-error-code</c> e, quando houver, <c>retry-after</c>).</summary>
+    public static void WriteHeaders(HttpContext context, CanonicalError error)
+    {
+        context.Response.Headers[ErrorCodeHeader] = error.Code;
+        if (error.RetryAfterSeconds is { } seconds) context.Response.Headers[RetryAfterHeader] = seconds.ToString();
+    }
 
     public static Task WriteAsync(HttpContext context, CanonicalError error)
     {
-        context.Response.Headers[ErrorCodeHeader] = error.Code;
+        WriteHeaders(context, error);
         return ToResult(error, RequestIdMiddleware.Get(context)).ExecuteAsync(context);
     }
 }

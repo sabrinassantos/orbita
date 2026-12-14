@@ -19,7 +19,8 @@ public sealed class GatewayFactory(
     bool omitAuthConfig = false,
     string? appConnectionString = null,
     Dictionary<string, string?>? extraConfig = null,
-    string? devKeyDir = null) : WebApplicationFactory<Program>
+    string? devKeyDir = null,
+    TimeProvider? timeProvider = null) : WebApplicationFactory<Program>
 {
     public TestIssuer Issuer { get; } = issuer ?? TestIssuer.Orbita();
     public SimulatedOptions Simulated { get; } = new();
@@ -45,6 +46,9 @@ public sealed class GatewayFactory(
                 ["Auth:DevSigning:PrivateKeyPath"] = Path.Combine(_devKeyDir, "dev.pem"),
                 ["Orbita:Models:0:Provider"] = Provider,
                 ["Orbita:Models:1:Provider"] = Provider,
+                // Folgados por padrão: Ana e Bruno são compartilhados por toda a suíte. Os testes de limite sobrescrevem.
+                ["Orbita:Limits:RequestsPerWindow"] = "100000",
+                ["Orbita:Limits:MaxConcurrent"] = "1000",
             };
             if (!omitAuthConfig)
             {
@@ -63,6 +67,7 @@ public sealed class GatewayFactory(
             services.AddSimulatedProvider("anthropic", Simulated);
             services.AddSimulatedProvider("openai", Simulated);
             services.AddLogging(b => b.AddProvider(Logs));
+            if (timeProvider is not null) services.AddSingleton(timeProvider);
         });
     }
 

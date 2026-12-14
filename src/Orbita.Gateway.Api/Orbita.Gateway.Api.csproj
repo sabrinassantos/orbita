@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Orbita.Gateway.Core\Orbita.Gateway.Core.csproj" />
     <ProjectReference Include="..\Orbita.Gateway.Data\Orbita.Gateway.Data.csproj" />
     <ProjectReference Include="..\Orbita.Providers.Simulated\Orbita.Providers.Simulated.csproj" />
+    <ProjectReference Include="..\Orbita.Providers.Anthropic\Orbita.Providers.Anthropic.csproj" />
   </ItemGroup>
 
   <ItemGroup>

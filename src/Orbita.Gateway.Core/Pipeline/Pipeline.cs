@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Costing;
 using Orbita.Gateway.Core.Errors;
@@ -37,6 +38,15 @@ public sealed class RequestContext(string requestId, Caller caller, MessageReque
     public ChatResponse? Response { get; set; }
     public TokenUsage? Usage { get; set; }
     public decimal? Cost { get; set; }
+
+    /// <summary>Reserva de orçamento do pedido, até ser liquidada ou liberada.</summary>
+    public ReservationRef? Reservation { get; set; }
+    public decimal? ReservedUsd { get; set; }
+    public bool ReservationClosed { get; set; }
+    public BudgetWarning? BudgetWarning { get; set; }
+
+    /// <summary>A Liquidação falhou depois da resposta paga: o custo não entra no gasto até a Reserva vencer (limite declarado).</summary>
+    public bool SettleFailed { get; set; }
 }
 
 /// <summary>Passo do pipeline. Devolve <c>null</c> para seguir ou um erro canônico para interromper.</summary>
@@ -45,19 +55,44 @@ public interface IPipelineStep
     Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken);
 }
 
-/// <summary>Executa os passos na ordem registrada. As próximas changes inserem rota, orçamento, PII e auditoria.</summary>
-public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps)
+/// <summary>
+/// Executa os passos na ordem registrada. Se o pedido termina com a Reserva ainda em aberto (erro, exceção ou cancelamento),
+/// libera a Reserva aqui, num só lugar. Queda do processo é coberta pela validade da Reserva.
+/// </summary>
+public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, IBudgetLedger? ledger = null)
 {
     private readonly IReadOnlyList<IPipelineStep> _steps = steps.ToList();
 
     public async Task<CanonicalError?> RunAsync(RequestContext context, CancellationToken cancellationToken = default)
     {
-        foreach (var step in _steps)
+        try
         {
-            var error = await step.ExecuteAsync(context, cancellationToken);
-            if (error is not null) return error;
+            foreach (var step in _steps)
+            {
+                var error = await step.ExecuteAsync(context, cancellationToken);
+                if (error is not null) return error;
+            }
+            return null;
         }
-        return null;
+        finally
+        {
+            await ReleaseIfOpenAsync(context);
+        }
+    }
+
+    private async Task ReleaseIfOpenAsync(RequestContext context)
+    {
+        if (ledger is null || context.Reservation is null || context.ReservationClosed) return;
+        try
+        {
+            // Cancelar o pedido não pode cancelar a liberação.
+            await ledger.ReleaseAsync(context.Reservation, CancellationToken.None);
+            context.ReservationClosed = true;
+        }
+        catch (Exception)
+        {
+            // Sem a liberação a Reserva vence sozinha e libera o saldo.
+        }
     }
 }
 
@@ -92,7 +127,7 @@ public sealed class ValidateRequestStep : IPipelineStep
 }
 
 /// <summary>Chama o Provedor por <see cref="IChatClient"/>, normaliza o uso e calcula o custo pelo Catálogo.</summary>
-public sealed class ProviderCallStep(IChatClientFactory clients) : IPipelineStep
+public sealed class ProviderCallStep(IChatClientFactory clients, ResilienceOptions? resilience = null, TimeProvider? time = null) : IPipelineStep
 {
     public async Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
     {
@@ -103,7 +138,9 @@ public sealed class ProviderCallStep(IChatClientFactory clients) : IPipelineStep
         ChatResponse response;
         try
         {
-            response = await clients.Get(model.Provider).GetResponseAsync(context.Request.Messages, options, cancellationToken);
+            var client = clients.Get(model.Provider);
+            if (resilience is not null) client = new ResilientChatClient(client, resilience, time ?? TimeProvider.System);
+            response = await client.GetResponseAsync(context.Request.Messages, options, cancellationToken);
         }
         catch (CanonicalErrorException ex)
         {
@@ -111,7 +148,7 @@ public sealed class ProviderCallStep(IChatClientFactory clients) : IPipelineStep
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // Retry, timeout e liberação de Reserva chegam com a change gateway-budget.
+            // A resiliência (timeout e retry) vem do ResilientChatClient; a liberação da Reserva, do pipeline.
             return CanonicalError.ProviderError();
         }
 
@@ -131,6 +168,7 @@ public static class UsageNormalizer
         long Extra(string key) => usage.AdditionalCounts is not null && usage.AdditionalCounts.TryGetValue(key, out var v) ? v : 0;
         return new TokenUsage(
             usage.InputTokenCount ?? Extra("prompt_tokens"),
-            usage.OutputTokenCount ?? Extra("completion_tokens"));
+            usage.OutputTokenCount ?? Extra("completion_tokens"),
+            Extra("cache_read_input_tokens") + Extra("cache_creation_input_tokens"));
     }
 }

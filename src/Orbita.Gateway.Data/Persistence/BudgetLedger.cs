@@ -1,0 +1,129 @@
+using Microsoft.EntityFrameworkCore;
+using Orbita.Gateway.Core.Budget;
+using Orbita.Gateway.Core.Errors;
+
+namespace Orbita.Gateway.Data.Persistence;
+
+/// <summary>
+/// Livro de Reservas no Postgres, sempre sob o RLS do tenant e dentro da transação do pedido (ADR-002).
+/// A Reserva usa SQL cru: o LINQ não expressa <c>FOR UPDATE</c>, e o padrão "carregar, alterar, SaveChanges"
+/// deixaria dois pedidos simultâneos passarem juntos pela checagem do Teto.
+/// </summary>
+public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvider time) : IBudgetLedger
+{
+    public async Task<ReserveResult> ReserveAsync(ReserveRequest r, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var period = DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
+        var windowStart = now - r.Limits.RateWindow;
+
+        await using var scope = await factory.BeginAsync(r.TenantId, cancellationToken);
+        var db = scope.Db;
+
+        // 1) Vazão, antes da trava: pedido barrado não segura a Equipe nem consome saldo.
+        var throttle = (await db.Database.SqlQuery<ThrottleRow>($"""
+            SELECT COUNT(*) FILTER (WHERE created_at > {windowStart})::int AS "InWindow",
+                   MIN(created_at) FILTER (WHERE created_at > {windowStart}) AS "Oldest",
+                   COUNT(*) FILTER (WHERE state = 'open' AND expires_at > {now})::int AS "Open"
+            FROM budget_reservations
+            WHERE tenant_id = {r.TenantId} AND user_sub = {r.UserSub} AND created_at > {now - TimeSpan.FromDays(1)}
+            """).ToListAsync(cancellationToken)).Single();
+
+        if (throttle.InWindow >= r.Limits.RequestsPerWindow)
+        {
+            var oldest = throttle.Oldest ?? now;
+            var wait = (int)Math.Ceiling((oldest + r.Limits.RateWindow - now).TotalSeconds);
+            return new ReserveResult.Denied(CanonicalError.RateLimited(Math.Max(1, wait)));
+        }
+        if (throttle.Open >= r.Limits.MaxConcurrent)
+            return new ReserveResult.Denied(CanonicalError.ConcurrencyLimitExceeded());
+
+        // 2) Trava a linha da Equipe. Todo Usuário pertence a uma só Equipe, então isso serializa o Teto e a Cota.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM teams WHERE tenant_id = {r.TenantId} AND id = {r.TeamId} FOR UPDATE", cancellationToken);
+
+        // 3) Saldo, já com as Reservas commitadas pelos pedidos que esperavam a trava.
+        var sums = await ReadSumsAsync(db, r.TenantId, r.UserSub, r.TeamId, period, now, cancellationToken);
+        var quota = new LimitUsage(sums.QuotaSpent, sums.QuotaReserved, r.QuotaLimit);
+        var team = new LimitUsage(sums.TeamSpent, sums.TeamReserved, r.TeamCap);
+
+        var evaluation = BudgetPolicy.Evaluate(quota, team, r.Amount, r.Budget, r.Blocking);
+        if (evaluation.BlockedBy is { } blocked)
+            return new ReserveResult.Denied(CanonicalError.BudgetExceeded(BudgetLimitNames.Of(blocked)));
+
+        var id = Guid.NewGuid();
+        var expires = now + r.Budget.ReservationTtl;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO budget_reservations
+              (tenant_id, id, request_id, team_id, user_sub, period, reserved_usd, state, created_at, expires_at)
+            VALUES ({r.TenantId}, {id}, {r.RequestId}, {r.TeamId}, {r.UserSub}, {period}, {r.Amount}, 'open', {now}, {expires})
+            """, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+
+        return new ReserveResult.Accepted(new ReservationRef(r.TenantId, id), evaluation.Warning);
+    }
+
+    public Task SettleAsync(ReservationRef reservation, decimal costUsd, CancellationToken cancellationToken) =>
+        CloseAsync(reservation, settledCost: costUsd, cancellationToken);
+
+    public Task ReleaseAsync(ReservationRef reservation, CancellationToken cancellationToken) =>
+        CloseAsync(reservation, settledCost: null, cancellationToken);
+
+    private async Task CloseAsync(ReservationRef reservation, decimal? settledCost, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        await using var scope = await factory.BeginAsync(reservation.TenantId, cancellationToken);
+        // Só Reserva em aberto: repetir não conta duas vezes, e liquidar depois de liberar não faz nada.
+        if (settledCost is { } cost)
+            await scope.Db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE budget_reservations SET state = 'settled', settled_usd = {cost}, settled_at = {now}
+                WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
+                """, cancellationToken);
+        else
+            await scope.Db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE budget_reservations SET state = 'released', settled_at = {now}
+                WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
+                """, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+    }
+
+    public async Task<UsageSnapshot> GetUsageAsync(
+        string tenantId, string userSub, Guid teamId, decimal quotaLimit, decimal teamCap, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var period = DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
+        await using var scope = await factory.BeginAsync(tenantId, cancellationToken);
+        var sums = await ReadSumsAsync(scope.Db, tenantId, userSub, teamId, period, now, cancellationToken);
+        return new UsageSnapshot(
+            BudgetPeriod.Start(now), BudgetPeriod.End(now),
+            new LimitUsage(sums.QuotaSpent, sums.QuotaReserved, quotaLimit),
+            new LimitUsage(sums.TeamSpent, sums.TeamReserved, teamCap));
+    }
+
+    private static async Task<SumsRow> ReadSumsAsync(
+        OrbitaDbContext db, string tenantId, string userSub, Guid teamId, DateOnly period, DateTimeOffset now, CancellationToken ct) =>
+        (await db.Database.SqlQuery<SumsRow>($"""
+            SELECT
+              COALESCE(SUM(settled_usd)  FILTER (WHERE state = 'settled' AND user_sub = {userSub}), 0) AS "QuotaSpent",
+              COALESCE(SUM(reserved_usd) FILTER (WHERE state = 'open' AND expires_at > {now} AND user_sub = {userSub}), 0) AS "QuotaReserved",
+              COALESCE(SUM(settled_usd)  FILTER (WHERE state = 'settled' AND team_id = {teamId}), 0) AS "TeamSpent",
+              COALESCE(SUM(reserved_usd) FILTER (WHERE state = 'open' AND expires_at > {now} AND team_id = {teamId}), 0) AS "TeamReserved"
+            FROM budget_reservations
+            WHERE tenant_id = {tenantId} AND period = {period} AND (team_id = {teamId} OR user_sub = {userSub})
+            """).ToListAsync(ct)).Single();
+
+    private sealed class ThrottleRow
+    {
+        public int InWindow { get; set; }
+        public DateTimeOffset? Oldest { get; set; }
+        public int Open { get; set; }
+    }
+
+    private sealed class SumsRow
+    {
+        public decimal QuotaSpent { get; set; }
+        public decimal QuotaReserved { get; set; }
+        public decimal TeamSpent { get; set; }
+        public decimal TeamReserved { get; set; }
+    }
+}

@@ -13,6 +13,7 @@ public class IsolationTests
     private static readonly Endpoint[] Endpoints =
     [
         new("GET /v1/models", c => c.GetModels()),
+        new("GET /v1/usage", c => c.GetUsage()),
         new("POST /v1/messages", c => c.PostMessages(ApiHelpers.Message(text: "pergunta qualquer"))),
     ];
 

@@ -24,6 +24,8 @@ public static class ApiHelpers
         return await Read(response);
     }
 
+    public static async Task<ApiResult> GetUsage(this HttpClient client) => await Read(await client.GetAsync("/v1/usage"));
+
     public static async Task<ApiResult> GetModels(this HttpClient client) => await Read(await client.GetAsync("/v1/models"));
 
     public static async Task<ApiResult> Read(HttpResponseMessage response)

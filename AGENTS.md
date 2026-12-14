@@ -13,8 +13,8 @@ Se uma decisão não estiver nesses arquivos, pergunte à Sabrina. Não invente 
 
 ## Fluxo de trabalho
 
-- Uma change do OpenSpec por vez, na ordem de `docs/decisoes-mva.md`: `/opsx:propose`, revisão, `/opsx:apply`, `/opsx:archive`.
-- Se o código revelar um erro na spec, corrija a spec (`/opsx:update`) antes de seguir. Spec e código não podem divergir.
+- Uma change do OpenSpec por vez, na ordem de `docs/decisoes-mva.md`: `/openspec-propose`, revisão, `/openspec-apply-change`, `/openspec-archive-change`.
+- Se o código revelar um erro na spec, corrija a spec (`/openspec-update-change`) antes de seguir. Spec e código não podem divergir.
 - Ao fim de cada change, atualize o `AI-LOG.md`: o que foi pedido, o que a IA gerou e o que foi corrigido, inclusive erros da IA.
 - Se uma decisão mudar, atualize `docs/decisoes-mva.md` primeiro, depois as specs.
 
@@ -42,6 +42,11 @@ Se uma decisão não estiver nesses arquivos, pergunte à Sabrina. Não invente 
 - O conteúdo de prompts e respostas nunca é gravado na auditoria nem em logs.
 - O custo é sempre calculado pelo núcleo com os preços do catálogo, nunca pelo adaptador.
 - Comportamento determinístico é coberto por testes automatizados com o adaptador Simulated. Evals medem qualidade e rodam sob demanda.
+- Cada teste vai para o projeto certo, em `tests/`:
+  - `Orbita.Gateway.UnitTests`: uma classe ou função isolada, sem banco, sem host HTTP e sem I/O. Pode referenciar `Core`, `Api` e o Simulated. Se o teste não precisa de Postgres nem de `GatewayFactory`, ele é unitário, mesmo que a classe testada fique na `Api` (por exemplo, mapeador e adaptador de flags).
+  - `Orbita.Gateway.IntegrationTests`: sobe o Gateway (`GatewayFactory`) ou usa o Postgres, e valida a colaboração real entre as peças (RLS, pipeline completo, autenticação, inicialização).
+  - `Orbita.Architecture.Tests`: regras de dependência entre projetos.
+  - Não mova um teste para a integração só porque o projeto de testes unitários não referencia o que ele precisa: adicione a referência. Ao criar um teste, confira antes se ele usa `GatewayFactory` ou `TestDb`; se não usa, o lugar é o projeto de testes unitários. Classes da `Api` podem ser testadas sem host; `Program` e os endpoints, não.
 
 ## Segurança
 
@@ -51,4 +56,12 @@ Se uma decisão não estiver nesses arquivos, pergunte à Sabrina. Não invente 
 
 ## Comandos
 
-Ainda não existem. Registre aqui o build, o teste, o `docker compose up` e a execução dos evals assim que a primeira change os criar.
+Copie `.env.example` para `.env` e preencha as três senhas (o `.env` nunca vai para o Git). Para o Gateway e os testes só é preciso Docker.
+
+- Subir tudo (Postgres, migrations com seed e Gateway em `http://127.0.0.1:8080`): `docker compose up --build`
+- Token de teste (só em Development): `POST /dev/token` com `{"sub","tenant_id","client_id"}`. Usuários do seed: Ana (`a0000000-0000-4000-8000-000000000001`, tenant `vertice`, Plano básico) e Bruno (`b0000000-0000-4000-8000-000000000002`, tenant `acme`, Plano premium).
+- Todos os testes, só com Docker: `docker compose --profile tests run --rm --build tests`
+- Testes fora do Docker: `docker compose up -d postgres migrate`, depois `dotnet test Orbita.sln` (o Postgres do compose escuta em `127.0.0.1:5433`)
+- Build: `dotnet build Orbita.sln`
+- Migrations: SQL versionado em `db/migrations` (Flyway, serviço `migrate`); o seed fica em `db/seed` e só roda em desenvolvimento e testes. Mudar uma migration já aplicada falha por checksum: crie uma nova versão.
+- Evals: serão registrados quando a change `quality-evals` chegar.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Orbita.Gateway.Api.Auth;
+using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
@@ -15,6 +16,7 @@ public static class AnthropicEndpoints
     {
         app.MapPost("/v1/messages", Messages).RequireAuthorization();
         app.MapGet("/v1/models", Models).RequireAuthorization();
+        app.MapGet("/v1/usage", Usage).RequireAuthorization();
     }
 
     private static async Task<IResult> Messages(
@@ -47,12 +49,16 @@ public static class AnthropicEndpoints
 
         // Só metadados: nunca o conteúdo do prompt nem da resposta.
         log.LogInformation(
-            "pedido request_id={RequestId} tenant_id={TenantId} team_id={TeamId} user_id={UserId} frente={Frente} alias={Alias} route_alias={RouteAlias} route_reason={RouteReason} estimated_input_tokens={EstimatedInputTokens} status={Status} code={Code}",
+            "pedido request_id={RequestId} tenant_id={TenantId} team_id={TeamId} user_id={UserId} frente={Frente} alias={Alias} route_alias={RouteAlias} route_reason={RouteReason} estimated_input_tokens={EstimatedInputTokens} reserved_usd={ReservedUsd} cost_usd={CostUsd} budget_warning={BudgetWarning} settle_failed={SettleFailed} status={Status} code={Code} limit={Limit}",
             requestId, caller.TenantId, context.User?.Team.Id, caller.Sub, caller.Frente ?? "sem_frente",
-            context.Model?.Alias ?? request.Model, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens, error?.Status ?? 200, error?.Code ?? "ok");
+            context.Model?.Alias ?? request.Model, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens, context.ReservedUsd, context.Cost, context.BudgetWarning?.HeaderValue, context.SettleFailed, error?.Status ?? 200, error?.Code ?? "ok", error?.Limit);
+
+        if (context.Usage is { CacheTokens: > 0 } usage)
+            log.LogWarning("tokens de cache cobrados pelo preço de entrada request_id={RequestId} cache_tokens={CacheTokens}", requestId, usage.CacheTokens);
 
         if (error is not null) return Fail(http, error);
         RouteHeaders.Write(http, context.Route!);
+        if (context.BudgetWarning is { } warning) http.Response.Headers[BudgetWarningHeader] = warning.HeaderValue;
         return Results.Json(AnthropicMapper.ToResponse(context));
     }
 
@@ -82,9 +88,30 @@ public static class AnthropicEndpoints
         });
     }
 
+    public const string BudgetWarningHeader = "x-orbita-budget-warning";
+
+    private static async Task<IResult> Usage(
+        HttpContext http, IUserDirectory directory, IBudgetLedger ledger, IOptions<AuthOptions> auth, CancellationToken ct)
+    {
+        var caller = CallerAccessor.FromClaims(http.User, auth.Value);
+        if (caller is null) return Fail(http, CanonicalError.Unauthenticated());
+
+        var user = await directory.FindAsync(caller.TenantId, caller.Sub, ct);
+        if (user is null) return Fail(http, CanonicalError.UserNotProvisioned());
+
+        var usage = await ledger.GetUsageAsync(caller.TenantId, user.Sub, user.Team.Id, user.Plan.MonthlyQuotaUsd, user.Team.MonthlyCapUsd, ct);
+        static object Part(LimitUsage u) => new { spent_usd = u.Spent, reserved_usd = u.Reserved, limit_usd = u.Limit, percent = u.Percent };
+        return Results.Json(new
+        {
+            period = new { start = usage.PeriodStart.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), end = usage.PeriodEnd.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") },
+            quota = Part(usage.Quota),
+            team_cap = Part(usage.TeamCap),
+        });
+    }
+
     private static IResult Fail(HttpContext http, CanonicalError error)
     {
-        http.Response.Headers[AnthropicErrorWriter.ErrorCodeHeader] = error.Code;
+        AnthropicErrorWriter.WriteHeaders(http, error);
         return AnthropicErrorWriter.ToResult(error, RequestIdMiddleware.Get(http));
     }
 }

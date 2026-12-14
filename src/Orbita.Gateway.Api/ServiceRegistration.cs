@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Orbita.Gateway.Api.Anthropic;
 using Orbita.Gateway.Api.Auth;
+using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Features;
@@ -34,6 +35,13 @@ public static class ServiceRegistration
                 ?? throw new InvalidOperationException("ConnectionStrings:Orbita não configurada.")));
         services.AddSingleton<TenantScopedDbContextFactory>();
         services.AddSingleton<IUserDirectory, UserDirectory>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IBudgetLedger, BudgetLedger>();
+
+        // Orçamento, limites de vazão e resiliência (validados na inicialização: BudgetStartupCheck).
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(BudgetOptions.Section).Get<BudgetOptions>() ?? new BudgetOptions());
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(LimitsOptions.Section).Get<LimitsOptions>() ?? new LimitsOptions());
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(ResilienceOptions.Section).Get<ResilienceOptions>() ?? new ResilienceOptions());
 
         // Catálogo (global, em configuração), validado na inicialização.
         services.AddSingleton<ICatalogStore>(sp =>
@@ -62,11 +70,14 @@ public static class ServiceRegistration
         services.AddSingleton<IPipelineStep, ValidateRequestStep>();
         services.AddSingleton<IPipelineStep, RouteStep>();
         services.AddSingleton<IPipelineStep, InputSizeStep>();
+        services.AddSingleton<IPipelineStep, ThrottleAndReserveStep>();
         services.AddSingleton<IPipelineStep, ProviderCallStep>();
+        services.AddSingleton<IPipelineStep, SettleStep>();
         services.AddSingleton<MessagePipeline>();
 
         services.AddHostedService<StartupValidation>();
         services.AddHostedService<FeatureFlagsStartupCheck>();
+        services.AddHostedService<BudgetStartupCheck>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

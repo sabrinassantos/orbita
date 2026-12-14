@@ -18,6 +18,21 @@ public sealed class SimulatedOptions
     /// <summary>Finge um provedor que reporta o uso em contadores próprios (prompt_tokens/completion_tokens).</summary>
     public bool UsageInAdditionalCounts { get; set; }
 
+    /// <summary>Finge um provedor que devolve tokens de cache (o MVA não ativa prompt caching, mas o provedor pode devolvê-los).</summary>
+    public long CacheReadTokens { get; set; }
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Exception?> _script = new();
+
+    /// <summary>
+    /// Enfileira o desfecho da próxima chamada: uma exceção (por exemplo, <see cref="CanonicalErrorException"/>) ou <c>null</c>
+    /// para sucesso. Acabada a fila, valem <see cref="FailWith"/> e o comportamento normal. Serve aos testes de retry.
+    /// </summary>
+    public void Enqueue(Exception? outcome) => _script.Enqueue(outcome);
+    internal bool TryDequeue(out Exception? outcome) => _script.TryDequeue(out outcome);
+
+    /// <summary>Gancho dos testes, executado a cada chamada antes de responder (por exemplo, para inspecionar o banco ou avançar o relógio).</summary>
+    public Func<Task>? OnCall { get; set; }
+
     /// <summary>Modelo no provedor recebido na última chamada (para testes de Rota).</summary>
     public string? LastModelId { get; internal set; }
 
@@ -35,8 +50,16 @@ public sealed class SimulatedChatClient(SimulatedOptions options) : IChatClient
     {
         options.CountCall();
         options.LastModelId = chatOptions?.ModelId;
+        if (options.OnCall is { } hook) await hook();
         if (options.Delay > TimeSpan.Zero) await Task.Delay(options.Delay, cancellationToken);
-        if (options.FailWith is { } error) throw new CanonicalErrorException(error);
+        if (options.TryDequeue(out var outcome))
+        {
+            if (outcome is not null) throw outcome;
+        }
+        else if (options.FailWith is { } error)
+        {
+            throw new CanonicalErrorException(error);
+        }
 
         var list = messages.ToList();
         var lastUser = list.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? "";
@@ -47,6 +70,11 @@ public sealed class SimulatedChatClient(SimulatedOptions options) : IChatClient
         var usage = options.UsageInAdditionalCounts
             ? new UsageDetails { AdditionalCounts = new() { ["prompt_tokens"] = input, ["completion_tokens"] = output } }
             : new UsageDetails { InputTokenCount = input, OutputTokenCount = output, TotalTokenCount = input + output };
+        if (options.CacheReadTokens > 0)
+        {
+            usage.AdditionalCounts ??= new();
+            usage.AdditionalCounts["cache_read_input_tokens"] = options.CacheReadTokens;
+        }
 
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, text))
         {
