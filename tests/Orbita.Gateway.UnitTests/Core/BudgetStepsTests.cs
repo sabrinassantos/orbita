@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
@@ -15,21 +16,31 @@ public class BudgetStepsTests
         public ReserveResult Result { get; set; } = new ReserveResult.Accepted(new ReservationRef("vertice", Guid.NewGuid()), null);
         public ReserveRequest? Reserved { get; private set; }
         public List<decimal> Settled { get; } = [];
+        public List<AuditRecord> Recorded { get; } = [];
         public int Released { get; private set; }
-        public int SettleFailures { get; set; }
-        public bool ReleaseThrows { get; set; }
+
+        /// <summary>Quantas gravações (Liquidação, liberação ou só a linha) ainda falham antes de funcionar.</summary>
+        public int WriteFailures { get; set; }
 
         public Task<ReserveResult> ReserveAsync(ReserveRequest request, CancellationToken ct) { Reserved = request; return Task.FromResult(Result); }
-        public Task SettleAsync(ReservationRef r, decimal cost, CancellationToken ct)
+        public Task SettleAsync(ReservationRef r, decimal cost, AuditRecord audit, CancellationToken ct)
         {
-            if (SettleFailures-- > 0) throw new InvalidOperationException("banco fora");
+            if (WriteFailures-- > 0) throw new InvalidOperationException("banco fora");
             Settled.Add(cost);
+            Recorded.Add(audit);
             return Task.CompletedTask;
         }
-        public Task ReleaseAsync(ReservationRef r, CancellationToken ct)
+        public Task ReleaseAsync(ReservationRef r, AuditRecord audit, CancellationToken ct)
         {
-            if (ReleaseThrows) throw new InvalidOperationException("banco fora");
+            if (WriteFailures-- > 0) throw new InvalidOperationException("banco fora");
             Released++;
+            Recorded.Add(audit);
+            return Task.CompletedTask;
+        }
+        public Task RecordAuditAsync(string tenantId, AuditRecord audit, CancellationToken ct)
+        {
+            if (WriteFailures-- > 0) throw new InvalidOperationException("banco fora");
+            Recorded.Add(audit);
             return Task.CompletedTask;
         }
         public Task<UsageSnapshot> GetUsageAsync(string t, string u, Guid team, decimal q, decimal c, CancellationToken ct) => throw new NotSupportedException();
@@ -108,53 +119,10 @@ public class BudgetStepsTests
     }
 
     [Fact]
-    public async Task Settle_uses_the_core_cost_and_closes_the_reservation()
-    {
-        var ledger = new FakeLedger();
-        var context = Context();
-        context.Reservation = new ReservationRef("vertice", Guid.NewGuid());
-        context.Cost = 0.001m;
-
-        await new SettleStep(ledger).ExecuteAsync(context, default);
-
-        Assert.Equal([0.001m], ledger.Settled);
-        Assert.True(context.ReservationClosed);
-    }
-
-    [Fact]
-    public async Task Settle_retries_once_and_the_response_is_still_delivered_if_it_keeps_failing()
-    {
-        var ledger = new FakeLedger { SettleFailures = 5 };
-        var context = Context();
-        context.Reservation = new ReservationRef("vertice", Guid.NewGuid());
-        context.Cost = 0.001m;
-
-        var error = await new SettleStep(ledger).ExecuteAsync(context, default);
-
-        Assert.Null(error);
-        Assert.True(context.SettleFailed);
-        Assert.Empty(ledger.Settled);
-    }
-
-    [Fact]
-    public async Task Settle_succeeds_on_the_second_attempt()
-    {
-        var ledger = new FakeLedger { SettleFailures = 1 };
-        var context = Context();
-        context.Reservation = new ReservationRef("vertice", Guid.NewGuid());
-        context.Cost = 0.002m;
-
-        await new SettleStep(ledger).ExecuteAsync(context, default);
-
-        Assert.Equal([0.002m], ledger.Settled);
-        Assert.False(context.SettleFailed);
-    }
-
-    [Fact]
     public async Task Pipeline_releases_an_open_reservation_when_a_later_step_fails()
     {
         var ledger = new FakeLedger();
-        var pipeline = new MessagePipeline([Step(ledger), new Fail(CanonicalError.ProviderTimeout())], ledger);
+        var pipeline = TestPipelines.Create([Step(ledger), new Fail(CanonicalError.ProviderTimeout())], ledger);
         var context = Context();
 
         var error = await pipeline.RunAsync(context);
@@ -167,7 +135,7 @@ public class BudgetStepsTests
     public async Task Pipeline_releases_when_a_step_throws_and_rethrows()
     {
         var ledger = new FakeLedger();
-        var pipeline = new MessagePipeline([Step(ledger), new Boom()], ledger);
+        var pipeline = TestPipelines.Create([Step(ledger), new Boom()], ledger);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RunAsync(Context()));
 
@@ -180,7 +148,7 @@ public class BudgetStepsTests
         var ledger = new FakeLedger();
         using var cts = new CancellationTokenSource();
         var cancelling = new CancelStep(cts);
-        var pipeline = new MessagePipeline([Step(ledger), cancelling], ledger);
+        var pipeline = TestPipelines.Create([Step(ledger), cancelling], ledger);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.RunAsync(Context(), cts.Token));
 
@@ -203,19 +171,22 @@ public class BudgetStepsTests
         var ledger = new FakeLedger();
         var context = Context();
         context.Cost = 0.001m;
-        var pipeline = new MessagePipeline([Step(ledger), new SettleStep(ledger)], ledger);
+        var pipeline = TestPipelines.Create([Step(ledger)], ledger);
 
-        await pipeline.RunAsync(context);
+        var error = await pipeline.RunAsync(context);
 
+        Assert.Null(error);
         Assert.Equal(0, ledger.Released);
-        Assert.Single(ledger.Settled);
+        Assert.Equal([0.001m], ledger.Settled);
+        Assert.Equal("ok", Assert.Single(ledger.Recorded).Status);
     }
 
     [Fact]
-    public async Task Pipeline_swallows_a_failed_release_because_the_reservation_expires_on_its_own()
+    public async Task Pipeline_returns_the_original_provider_error_when_the_release_and_audit_keep_failing()
     {
-        var ledger = new FakeLedger { ReleaseThrows = true };
-        var pipeline = new MessagePipeline([Step(ledger), new Fail(CanonicalError.ProviderError())], ledger);
+        // A Reserva vence sozinha; o cliente recebe o erro real do Provedor, nunca um 503.
+        var ledger = new FakeLedger { WriteFailures = 5 };
+        var pipeline = TestPipelines.Create([Step(ledger), new Fail(CanonicalError.ProviderError())], ledger);
 
         var error = await pipeline.RunAsync(Context());
 
@@ -223,15 +194,16 @@ public class BudgetStepsTests
     }
 
     [Fact]
-    public async Task Pipeline_without_reservation_never_touches_the_ledger()
+    public async Task Pipeline_without_reservation_only_records_the_audit_line()
     {
         var ledger = new FakeLedger();
-        var pipeline = new MessagePipeline([new Fail(CanonicalError.UnknownModel("x"))], ledger);
+        var pipeline = TestPipelines.Create([new Fail(CanonicalError.UnknownModel("x"))], ledger);
 
         await pipeline.RunAsync(Context());
 
         Assert.Null(ledger.Reserved);
         Assert.Equal(0, ledger.Released);
+        Assert.Equal("bloqueado", Assert.Single(ledger.Recorded).Status);
     }
 
     [Fact]

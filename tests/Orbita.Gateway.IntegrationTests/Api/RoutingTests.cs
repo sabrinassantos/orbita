@@ -146,7 +146,8 @@ public class RoutingTests
         }
         finally
         {
-            await AuthTests.Owner(tenant, $"DELETE FROM budget_reservations WHERE tenant_id = '{tenant}'; DELETE FROM users WHERE tenant_id = '{tenant}'; DELETE FROM teams WHERE tenant_id = '{tenant}'; DELETE FROM plans WHERE tenant_id = '{tenant}'; DELETE FROM tenants WHERE id = '{tenant}'");
+            await AuthTests.Owner(tenant, $"DELETE FROM budget_reservations WHERE tenant_id = '{tenant}'; DELETE FROM users WHERE tenant_id = '{tenant}'; DELETE FROM teams WHERE tenant_id = '{tenant}'; DELETE FROM plans WHERE tenant_id = '{tenant}'");
+            // O Tenant fica: a trilha de auditoria é imutável (nem o dono apaga) e referencia o tenant.
         }
     }
 

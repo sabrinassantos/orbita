@@ -85,7 +85,7 @@ public class RlsTests
     [Fact]
     public async Task Factory_scope_sees_only_its_tenant_and_leaves_no_tenant_behind()
     {
-        var factory = new TenantScopedDbContextFactory(NpgsqlDataSource.Create(TestDb.AppConnectionString));
+        var factory = new TenantScopedDbContextFactory(NpgsqlDataSource.Create(TestDb.AppConnectionString), []);
 
         await using (var scope = await factory.BeginAsync("acme"))
         {

@@ -36,6 +36,9 @@ public sealed class SimulatedOptions
     /// <summary>Modelo no provedor recebido na última chamada (para testes de Rota).</summary>
     public string? LastModelId { get; internal set; }
 
+    /// <summary>Texto de cada mensagem recebida na última chamada (para testes provarem o que o Provedor viu).</summary>
+    public IReadOnlyList<string> LastTexts { get; internal set; } = [];
+
     private long _calls;
     /// <summary>Quantas vezes o provedor foi chamado (usado por testes para provar que não houve chamada).</summary>
     public long Calls => Interlocked.Read(ref _calls);
@@ -50,6 +53,8 @@ public sealed class SimulatedChatClient(SimulatedOptions options) : IChatClient
     {
         options.CountCall();
         options.LastModelId = chatOptions?.ModelId;
+        var received = messages.ToList();
+        options.LastTexts = received.Select(m => m.Text ?? "").ToList();
         if (options.OnCall is { } hook) await hook();
         if (options.Delay > TimeSpan.Zero) await Task.Delay(options.Delay, cancellationToken);
         if (options.TryDequeue(out var outcome))
@@ -61,7 +66,7 @@ public sealed class SimulatedChatClient(SimulatedOptions options) : IChatClient
             throw new CanonicalErrorException(error);
         }
 
-        var list = messages.ToList();
+        var list = received;
         var lastUser = list.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? "";
         var text = $"Resposta simulada: {lastUser}";
 

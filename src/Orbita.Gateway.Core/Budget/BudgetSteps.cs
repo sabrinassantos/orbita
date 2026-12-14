@@ -35,33 +35,3 @@ public sealed class LimitAndReserveStep(IBudgetLedger ledger, IFeatureFlags flag
         }
     }
 }
-
-/// <summary>Troca a Reserva pelo custo real (calculado pelo núcleo). Se a gravação falhar, a Reserva vence sozinha.</summary>
-public sealed class SettleStep(IBudgetLedger ledger) : IPipelineStep
-{
-    public async Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
-    {
-        if (context.Reservation is null || context.Cost is null) return null;
-
-        // O Provedor já respondeu e foi pago: o cliente cancelar agora não pode impedir a Liquidação.
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            try
-            {
-                await ledger.SettleAsync(context.Reservation, context.Cost.Value, CancellationToken.None);
-                break;
-            }
-            catch (Exception) when (attempt == 0)
-            {
-                // Uma segunda tentativa; depois disso a resposta segue e a Reserva vence sozinha.
-            }
-            catch (Exception)
-            {
-                context.SettleFailed = true;
-            }
-        }
-        // Liquidada ou não, o pipeline não deve liberar: a resposta paga é entregue.
-        context.ReservationClosed = true;
-        return null;
-    }
-}

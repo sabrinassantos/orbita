@@ -33,8 +33,8 @@ public class LedgerTests
         var (t, f, ledger, reservation, _) = await Arrange();
         await using var _t = t; using var _f = f;
 
-        await ledger.SettleAsync(reservation, 4m, default);
-        await ledger.SettleAsync(reservation, 9m, default);
+        await ledger.SettleAsync(reservation, 4m, AuditSamples.For(t.Id), default);
+        await ledger.SettleAsync(reservation, 9m, AuditSamples.For(t.Id), default);
 
         Assert.Equal(4m, await SpentTotal(t));
         Assert.Equal("settled", await State(t, reservation.Id));
@@ -46,8 +46,8 @@ public class LedgerTests
         var (t, f, ledger, reservation, _) = await Arrange();
         await using var _t = t; using var _f = f;
 
-        await ledger.ReleaseAsync(reservation, default);
-        await ledger.SettleAsync(reservation, 4m, default);
+        await ledger.ReleaseAsync(reservation, AuditSamples.For(t.Id), default);
+        await ledger.SettleAsync(reservation, 4m, AuditSamples.For(t.Id), default);
 
         Assert.Equal("released", await State(t, reservation.Id));
         Assert.Equal(0m, await SpentTotal(t));
@@ -59,8 +59,8 @@ public class LedgerTests
         var (t, f, ledger, reservation, _) = await Arrange();
         await using var _t = t; using var _f = f;
 
-        await ledger.SettleAsync(reservation, 4m, default);
-        await ledger.ReleaseAsync(reservation, default);
+        await ledger.SettleAsync(reservation, 4m, AuditSamples.For(t.Id), default);
+        await ledger.ReleaseAsync(reservation, AuditSamples.For(t.Id), default);
 
         Assert.Equal("settled", await State(t, reservation.Id));
         Assert.Equal(4m, await SpentTotal(t));
@@ -72,8 +72,8 @@ public class LedgerTests
         var (t, f, ledger, reservation, _) = await Arrange();
         await using var _t = t; using var _f = f;
 
-        await ledger.ReleaseAsync(reservation, default);
-        await ledger.ReleaseAsync(reservation, default);
+        await ledger.ReleaseAsync(reservation, AuditSamples.For(t.Id), default);
+        await ledger.ReleaseAsync(reservation, AuditSamples.For(t.Id), default);
 
         Assert.Equal("released", await State(t, reservation.Id));
     }
@@ -85,7 +85,7 @@ public class LedgerTests
         var (t, f, ledger, reservation, time) = await Arrange(expired: true);
         await using var _t = t; using var _f = f;
 
-        await ledger.SettleAsync(reservation, 4m, default);
+        await ledger.SettleAsync(reservation, 4m, AuditSamples.For(t.Id), default);
 
         Assert.Equal("settled", await State(t, reservation.Id));
         var usage = await ledger.GetUsageAsync(t.Id, t.Sub(), t.Team, 100m, 100m, default);
@@ -101,7 +101,7 @@ public class LedgerTests
         await using var _t = t; using var _f = f;
         await using var other = await TempTenant.CreateAsync(100, 100);
 
-        await ledger.SettleAsync(new ReservationRef(other.Id, reservation.Id), 4m, default);
+        await ledger.SettleAsync(new ReservationRef(other.Id, reservation.Id), 4m, AuditSamples.For(other.Id), default);
 
         Assert.Equal("open", await State(t, reservation.Id));
     }

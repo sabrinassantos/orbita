@@ -87,8 +87,13 @@ public sealed class TempTenant : IAsyncDisposable
         return (T)Convert.ChangeType(value!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public async ValueTask DisposeAsync() =>
-        await Exec(Id, $"DELETE FROM budget_reservations WHERE tenant_id = '{Id}'; DELETE FROM users WHERE tenant_id = '{Id}'; DELETE FROM teams WHERE tenant_id = '{Id}'; DELETE FROM plans WHERE tenant_id = '{Id}'; DELETE FROM tenants WHERE id = '{Id}'");
+    public async ValueTask DisposeAsync()
+    {
+        await Exec(Id, $"DELETE FROM budget_reservations WHERE tenant_id = '{Id}'; DELETE FROM users WHERE tenant_id = '{Id}'; DELETE FROM teams WHERE tenant_id = '{Id}'; DELETE FROM plans WHERE tenant_id = '{Id}'");
+        // A trilha de auditoria é imutável (nem o dono apaga): o Tenant que já tem linha nela fica, como a própria trilha exige.
+        if (await ScalarAsync<long>($"SELECT COUNT(*) FROM audit_log WHERE tenant_id = '{Id}'") == 0)
+            await Exec(Id, $"DELETE FROM tenants WHERE id = '{Id}'");
+    }
 }
 
 /// <summary>

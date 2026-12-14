@@ -28,6 +28,9 @@ public sealed class GatewayFactory(
     private readonly bool _ownsDevKeyDir = devKeyDir is null;
     public CapturingLogProvider Logs { get; } = new();
 
+    /// <summary>Gancho de teste: faz o insert em <c>audit_log</c> falhar (só existe neste host de teste).</summary>
+    public AuditFailureInterceptor AuditFailure { get; } = new();
+
     private string Provider => catalog switch
     {
         CatalogKind.SimulatedAsAnthropic => "anthropic",
@@ -67,6 +70,7 @@ public sealed class GatewayFactory(
             services.AddSimulatedProvider("anthropic", Simulated);
             services.AddSimulatedProvider("openai", Simulated);
             services.AddLogging(b => b.AddProvider(Logs));
+            services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(AuditFailure);
             if (timeProvider is not null) services.AddSingleton(timeProvider);
         });
     }

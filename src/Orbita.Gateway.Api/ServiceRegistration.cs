@@ -5,10 +5,12 @@ using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Orbita.Gateway.Api.Anthropic;
 using Orbita.Gateway.Api.Auth;
+using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Features;
+using Orbita.Gateway.Core.Masking;
 using Orbita.Gateway.Core.Pipeline;
 using Orbita.Gateway.Core.Providers;
 using Orbita.Gateway.Core.Routing;
@@ -68,16 +70,21 @@ public static class ServiceRegistration
         services.AddSingleton<IPipelineStep, ResolveUserStep>();
         services.AddSingleton<IPipelineStep, StreamingStep>();
         services.AddSingleton<IPipelineStep, ValidateRequestStep>();
+        services.AddSingleton<IPipelineStep, MaskingStep>();
         services.AddSingleton<IPipelineStep, RouteStep>();
         services.AddSingleton<IPipelineStep, InputSizeStep>();
         services.AddSingleton<IPipelineStep, LimitAndReserveStep>();
         services.AddSingleton<IPipelineStep, ProviderCallStep>();
-        services.AddSingleton<IPipelineStep, SettleStep>();
+        services.AddSingleton<IPipelineStep, RestoreStep>();
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(AuditOptions.Section).Get<AuditOptions>() ?? new AuditOptions());
+        services.AddSingleton<IAuditContingencyReporter, LogAuditContingencyReporter>();
+        services.AddSingleton<RequestCloser>();
         services.AddSingleton<MessagePipeline>();
 
         services.AddHostedService<StartupValidation>();
         services.AddHostedService<FeatureFlagsStartupCheck>();
         services.AddHostedService<BudgetStartupCheck>();
+        services.AddHostedService<AuditStartupCheck>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

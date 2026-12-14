@@ -1,8 +1,10 @@
 using Microsoft.Extensions.AI;
+using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Costing;
 using Orbita.Gateway.Core.Errors;
+using Orbita.Gateway.Core.Masking;
 using Orbita.Gateway.Core.Providers;
 using Orbita.Gateway.Core.Routing;
 using Orbita.Gateway.Core.Tenancy;
@@ -42,11 +44,40 @@ public sealed class RequestContext(string requestId, Caller caller, MessageReque
     /// <summary>Reserva de orçamento do pedido, até ser liquidada ou liberada.</summary>
     public ReservationRef? Reservation { get; set; }
     public decimal? ReservedUsd { get; set; }
-    public bool ReservationClosed { get; set; }
     public BudgetWarning? BudgetWarning { get; set; }
 
-    /// <summary>A Liquidação falhou depois da resposta paga: o custo não entra no gasto até a Reserva vencer (limite declarado).</summary>
-    public bool SettleFailed { get; set; }
+    /// <summary>A Liquidação (ou liberação) e a linha de auditoria não foram gravadas (falham juntas): o custo não entra no gasto e a Reserva vence sozinha.</summary>
+    public bool AuditNotRecorded { get; set; }
+
+    /// <summary>Mapa de tokens do Mascaramento deste Pedido (só em memória, nunca persistido).</summary>
+    public MaskSession? Masking { get; set; }
+
+    /// <summary>Instante em que o Gateway recebeu o Pedido (UTC); vai para o <c>timestamp</c> da auditoria.</summary>
+    public DateTimeOffset? ReceivedAt { get; set; }
+}
+
+public static class RequestContextAudit
+{
+    /// <summary>Monta a linha de auditoria do Pedido a partir do que o contexto já sabe. Só metadados: nenhum campo guarda conteúdo.</summary>
+    public static AuditRecord ToAuditRecord(this RequestContext context, CanonicalError? error, DateTimeOffset fallbackTimestamp) => new(
+        context.Caller.TenantId,
+        context.RequestId,
+        context.ReceivedAt ?? fallbackTimestamp,
+        context.User?.Team.Id,
+        context.User?.Sub,
+        context.Caller.Frente,
+        context.Route?.Alias,
+        context.Model?.Provider,
+        context.Model?.UpstreamModel,
+        context.Route?.Reason,
+        ClampToInt(context.Usage?.InputTokens),
+        ClampToInt(context.Usage?.OutputTokens),
+        error is null ? context.Cost : null,
+        AuditOutcome.Status(error),
+        error?.Code,
+        context.Masking?.Counts ?? new Dictionary<string, int>());
+
+    private static int? ClampToInt(long? value) => value is { } v ? (int)Math.Min(int.MaxValue, v) : null;
 }
 
 /// <summary>Passo do pipeline. Devolve <c>null</c> para seguir ou um erro canônico para interromper.</summary>
@@ -56,43 +87,47 @@ public interface IPipelineStep
 }
 
 /// <summary>
-/// Executa os passos na ordem registrada. Se o pedido termina com a Reserva ainda em aberto (erro, exceção ou cancelamento),
-/// libera a Reserva aqui, num só lugar. Queda do processo é coberta pela validade da Reserva.
+/// Executa os passos na ordem registrada e entrega o desfecho ao <see cref="RequestCloser"/>, que fecha o Pedido num só lugar
+/// (Liquidação ou liberação da Reserva mais a linha de auditoria). Cobre erro, exceção e cancelamento.
 /// </summary>
-public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, IBudgetLedger ledger)
+public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestCloser closer, TimeProvider time)
 {
     private readonly IReadOnlyList<IPipelineStep> _steps = steps.ToList();
 
     public async Task<CanonicalError?> RunAsync(RequestContext context, CancellationToken cancellationToken = default)
     {
+        context.ReceivedAt ??= time.GetUtcNow();
+        CanonicalError? error = null;
+        Exception? thrown = null;
         try
         {
             foreach (var step in _steps)
             {
-                var error = await step.ExecuteAsync(context, cancellationToken);
-                if (error is not null) return error;
+                error = await step.ExecuteAsync(context, cancellationToken);
+                if (error is not null) break;
             }
-            return null;
         }
-        finally
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            await ReleaseIfOpenAsync(context);
+            error = CanonicalError.ClientCancelled();
+            thrown = ex;
         }
+        catch (Exception ex)
+        {
+            error = CanonicalError.Internal();
+            thrown = ex;
+        }
+
+        var final = await closer.CloseAsync(context, error);
+        if (thrown is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(thrown).Throw();
+        return final;
     }
 
-    private async Task ReleaseIfOpenAsync(RequestContext context)
+    /// <summary>Audita o Pedido que falhou antes do pipeline (por exemplo, corpo malformado). Devolve o erro a responder.</summary>
+    public async Task<CanonicalError> CloseFailedAsync(RequestContext context, CanonicalError error)
     {
-        if (context.Reservation is null || context.ReservationClosed) return;
-        try
-        {
-            // Cancelar o pedido não pode cancelar a liberação.
-            await ledger.ReleaseAsync(context.Reservation, CancellationToken.None);
-            context.ReservationClosed = true;
-        }
-        catch (Exception)
-        {
-            // Sem a liberação a Reserva vence sozinha e libera o saldo.
-        }
+        context.ReceivedAt ??= time.GetUtcNow();
+        return (await closer.CloseAsync(context, error))!;
     }
 }
 

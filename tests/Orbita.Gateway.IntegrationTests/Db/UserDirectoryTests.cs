@@ -7,7 +7,7 @@ namespace Orbita.Gateway.IntegrationTests.Db;
 public class UserDirectoryTests
 {
     private static UserDirectory Create() =>
-        new(new TenantScopedDbContextFactory(NpgsqlDataSource.Create(TestDb.AppConnectionString)));
+        new(new TenantScopedDbContextFactory(NpgsqlDataSource.Create(TestDb.AppConnectionString), []));
 
     [Fact]
     public async Task Existing_user_resolves_with_team_cap_plan_and_aliases()

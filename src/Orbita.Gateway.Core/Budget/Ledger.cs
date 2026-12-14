@@ -1,3 +1,4 @@
+using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 
@@ -76,11 +77,17 @@ public interface IBudgetLedger
 {
     Task<ReserveResult> ReserveAsync(ReserveRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Troca a Reserva pelo custo real. Idempotente: só atua sobre Reserva em aberto.</summary>
-    Task SettleAsync(ReservationRef reservation, decimal costUsd, CancellationToken cancellationToken);
+    /// <summary>
+    /// Troca a Reserva pelo custo real e grava a linha de auditoria na mesma transação (ADR-004): ou as duas existem, ou nenhuma.
+    /// Idempotente na Reserva: só atua sobre Reserva em aberto.
+    /// </summary>
+    Task SettleAsync(ReservationRef reservation, decimal costUsd, AuditRecord audit, CancellationToken cancellationToken);
 
-    /// <summary>Libera a Reserva sem contar gasto. Idempotente.</summary>
-    Task ReleaseAsync(ReservationRef reservation, CancellationToken cancellationToken);
+    /// <summary>Libera a Reserva sem contar gasto e grava a linha de auditoria na mesma transação. Idempotente na Reserva.</summary>
+    Task ReleaseAsync(ReservationRef reservation, AuditRecord audit, CancellationToken cancellationToken);
+
+    /// <summary>Grava só a linha de auditoria, para o Pedido que não chegou a reservar (recusado, barrado ou malformado).</summary>
+    Task RecordAuditAsync(string tenantId, AuditRecord audit, CancellationToken cancellationToken);
 
     Task<UsageSnapshot> GetUsageAsync(string tenantId, string userSub, Guid teamId, decimal quotaLimit, decimal teamCap, CancellationToken cancellationToken);
 }

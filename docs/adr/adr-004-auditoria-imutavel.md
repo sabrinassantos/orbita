@@ -17,7 +17,7 @@ A **Trilha de auditoria** registra uma linha por **Pedido**, com metadados e nun
 
 1. **Dois papéis no banco.** O dono das tabelas roda só as migrations, nunca em runtime. O papel da aplicação não é dono: se fosse, poderia dar `GRANT` a si mesmo e desfazer o `REVOKE`.
 2. **Privilégio mínimo.** O papel da aplicação tem só `INSERT` e `SELECT` na tabela de auditoria. `UPDATE`, `DELETE` e `TRUNCATE` são revogados (`TRUNCATE` é um privilégio separado de `DELETE` e não passa por RLS).
-3. **Gatilhos como segunda barreira.** `BEFORE UPDATE OR DELETE` (por linha) e `BEFORE TRUNCATE` (por comando) levantam exceção. O dono da tabela ainda consegue desabilitá-los, por isso o papel dono não é usado em runtime.
+3. **Gatilhos como segunda barreira.** `BEFORE UPDATE OR DELETE` (por linha e por comando) e `BEFORE TRUNCATE` (por comando) levantam exceção. O gatilho por comando é necessário: com RLS forçado e sem política de `UPDATE` e `DELETE`, até o dono afeta zero linhas, e um gatilho só por linha nunca dispararia (o comando passaria em silêncio). O dono da tabela ainda consegue desabilitá-los, por isso o papel dono não é usado em runtime.
 4. **RLS só com política de `SELECT` e `INSERT`.** Sem política para `UPDATE` e `DELETE`, o comando é negado. Isso fica explícito na migration e coberto por teste.
 5. **Uma gravação, depois do desfecho, na mesma transação da Liquidação.** A tabela só aceita insert, então a linha não pode ser gravada antes e completada depois. A **Liquidação** e a linha de auditoria entram na mesma transação.
    - **Pedido bloqueado:** se o insert falhar, o pedido falha com `503` (falha fechada), porque o provedor nunca foi chamado.

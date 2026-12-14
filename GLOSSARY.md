@@ -96,6 +96,10 @@ _Avoid_: Log, histórico
 Troca de CPF, e-mail e segredos de código por tokens antes de o pedido chegar ao **Provedor**. O Gateway desfaz a troca na resposta.
 _Avoid_: Anonimização, redação
 
+**Ocorrência mascarada**:
+Cada aparição de um CPF, e-mail ou segredo trocada por token no **Pedido**. A **Trilha de auditoria** guarda só a contagem por tipo, nunca o valor.
+_Avoid_: Vazamento evitado, match
+
 **Feature flag**:
 Chave liga/desliga de um comportamento do Gateway, lida da configuração e consultada pelo núcleo por `IFeatureFlags`. No MVA há duas, ambas ligadas por padrão e iguais para todos os **Tenants**: `BudgetBlocking` (desligada, o estouro do limite só avisa, sem bloquear) e `SecretMasking` (desligada, só os segredos de código deixam de ser mascarados; CPF e e-mail seguem sempre mascarados).
 _Avoid_: Toggle, flag de tenant, configuração

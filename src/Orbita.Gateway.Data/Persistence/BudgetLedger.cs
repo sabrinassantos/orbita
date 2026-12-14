@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Errors;
 
@@ -63,13 +65,25 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
         return new ReserveResult.Accepted(new ReservationRef(request.TenantId, id), evaluation.Warning);
     }
 
-    public Task SettleAsync(ReservationRef reservation, decimal costUsd, CancellationToken cancellationToken) =>
-        CloseAsync(reservation, settledCost: costUsd, cancellationToken);
+    public Task SettleAsync(ReservationRef reservation, decimal costUsd, AuditRecord audit, CancellationToken cancellationToken) =>
+        CloseReservationAsync(reservation, settledCost: costUsd, audit, cancellationToken);
 
-    public Task ReleaseAsync(ReservationRef reservation, CancellationToken cancellationToken) =>
-        CloseAsync(reservation, settledCost: null, cancellationToken);
+    public Task ReleaseAsync(ReservationRef reservation, AuditRecord audit, CancellationToken cancellationToken) =>
+        CloseReservationAsync(reservation, settledCost: null, audit, cancellationToken);
 
-    private async Task CloseAsync(ReservationRef reservation, decimal? settledCost, CancellationToken cancellationToken)
+    /// <summary>Pedido sem Reserva (recusado, barrado ou malformado): só a linha de auditoria, sob o RLS do tenant.</summary>
+    public async Task RecordAuditAsync(string tenantId, AuditRecord audit, CancellationToken cancellationToken)
+    {
+        await using var scope = await factory.BeginAsync(tenantId, cancellationToken);
+        await InsertAuditAsync(scope.Db, audit, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A Liquidação (ou a liberação) e a linha de auditoria entram na mesma transação (ADR-004). Se o insert da auditoria falhar,
+    /// a exceção desfaz também o UPDATE da Reserva.
+    /// </summary>
+    private async Task CloseReservationAsync(ReservationRef reservation, decimal? settledCost, AuditRecord audit, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         await using var scope = await factory.BeginAsync(reservation.TenantId, cancellationToken);
@@ -84,7 +98,21 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
                 UPDATE budget_reservations SET state = 'released', settled_at = {now}
                 WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
                 """, cancellationToken);
+        await InsertAuditAsync(scope.Db, audit, cancellationToken);
         await scope.CommitAsync(cancellationToken);
+    }
+
+    private static Task<int> InsertAuditAsync(OrbitaDbContext db, AuditRecord a, CancellationToken cancellationToken)
+    {
+        // Só contagens por tipo; o tenant_id da linha é o da transação (o RLS recusa qualquer outro).
+        var counts = JsonSerializer.Serialize(a.MaskedCounts);
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO audit_log
+              (tenant_id, request_id, "timestamp", team_id, user_id, frente, alias, provider, upstream_model, route_reason,
+               tokens_in, tokens_out, cost_usd, status, error_code, masked_counts)
+            VALUES ({a.TenantId}, {a.RequestId}, {a.Timestamp}, {a.TeamId}, {a.UserId}, {a.Frente}, {a.Alias}, {a.Provider}, {a.UpstreamModel}, {a.RouteReason},
+               {a.TokensIn}, {a.TokensOut}, {a.CostUsd}, {a.Status}, {a.ErrorCode}, CAST({counts} AS jsonb))
+            """, cancellationToken);
     }
 
     public async Task<UsageSnapshot> GetUsageAsync(

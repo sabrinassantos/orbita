@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
 namespace Orbita.Gateway.Data.Persistence;
@@ -8,7 +9,7 @@ namespace Orbita.Gateway.Data.Persistence;
 /// e define <c>app.tenant_id</c> com escopo de transação antes de qualquer consulta. Fora de uma transação
 /// com tenant definido o RLS devolve zero linhas.
 /// </summary>
-public sealed class TenantScopedDbContextFactory(NpgsqlDataSource dataSource)
+public sealed class TenantScopedDbContextFactory(NpgsqlDataSource dataSource, IEnumerable<IInterceptor> interceptors)
 {
     public async Task<TenantScope> BeginAsync(string tenantId, CancellationToken cancellationToken = default)
     {
@@ -25,7 +26,7 @@ public sealed class TenantScopedDbContextFactory(NpgsqlDataSource dataSource)
                 await cmd.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            var options = new DbContextOptionsBuilder<OrbitaDbContext>().UseNpgsql(connection).Options;
+            var options = new DbContextOptionsBuilder<OrbitaDbContext>().UseNpgsql(connection).AddInterceptors(interceptors).Options;
             var db = new OrbitaDbContext(options);
             await db.Database.UseTransactionAsync(transaction, cancellationToken);
             return new TenantScope(db, connection, transaction);

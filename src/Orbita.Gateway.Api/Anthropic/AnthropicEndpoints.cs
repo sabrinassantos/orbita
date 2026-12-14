@@ -20,15 +20,17 @@ public static class AnthropicEndpoints
     }
 
     private static async Task<IResult> Messages(
-        HttpContext http, MessagePipeline pipeline, IOptions<AuthOptions> auth, ILoggerFactory loggers, CancellationToken ct)
+        HttpContext http, MessagePipeline pipeline, IOptions<AuthOptions> auth, ILoggerFactory loggers, TimeProvider time, CancellationToken ct)
     {
         var log = loggers.CreateLogger("Orbita.Gateway.Messages");
         var requestId = RequestIdMiddleware.Get(http);
+        var receivedAt = time.GetUtcNow(); // o timestamp da auditoria é o recebimento, antes de ler o corpo
 
         var caller = CallerAccessor.FromClaims(http.User, auth.Value);
         if (caller is null) return Fail(http, CanonicalError.Unauthenticated());
 
         MessageRequest request;
+        CanonicalError? parseError = null;
         try
         {
             using var doc = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: ct);
@@ -37,21 +39,26 @@ public static class AnthropicEndpoints
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             // JSON malformado ou texto que não é UTF-8 válido: erro do cliente, nunca 500.
-            return Fail(http, CanonicalError.InvalidRequest("Corpo JSON inválido (confira a sintaxe e a codificação UTF-8)."));
+            request = new MessageRequest();
+            parseError = CanonicalError.InvalidRequest("Corpo JSON inválido (confira a sintaxe e a codificação UTF-8).");
         }
         catch (CanonicalErrorException ex)
         {
-            return Fail(http, ex.Error);
+            request = new MessageRequest();
+            parseError = ex.Error;
         }
 
-        var context = new RequestContext(requestId, caller, request);
+        if (parseError is not null)
+        {
+            // O Pedido é autenticado e tem tenant: também gera linha de auditoria (o 503 substitui o 400 se a gravação falhar).
+            var failed = await pipeline.CloseFailedAsync(new RequestContext(requestId, caller, request) { ReceivedAt = receivedAt }, parseError);
+            return Fail(http, failed);
+        }
+
+        var context = new RequestContext(requestId, caller, request) { ReceivedAt = receivedAt };
         var error = await pipeline.RunAsync(context, ct);
 
-        // Só metadados: nunca o conteúdo do prompt nem da resposta.
-        log.LogInformation(
-            "pedido request_id={RequestId} tenant_id={TenantId} team_id={TeamId} user_id={UserId} frente={Frente} alias={Alias} route_alias={RouteAlias} route_reason={RouteReason} estimated_input_tokens={EstimatedInputTokens} reserved_usd={ReservedUsd} cost_usd={CostUsd} budget_warning={BudgetWarning} settle_failed={SettleFailed} status={Status} code={Code} limit={Limit}",
-            requestId, caller.TenantId, context.User?.Team.Id, caller.Sub, caller.Frente ?? "sem_frente",
-            context.Model?.Alias ?? request.Model, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens, context.ReservedUsd, context.Cost, context.BudgetWarning?.HeaderValue, context.SettleFailed, error?.Status ?? 200, error?.Code ?? "ok", error?.Limit);
+        RequestLog.Write(log, context, request.Model, error);
 
         if (context.Usage is { CacheTokens: > 0 } usage)
             log.LogWarning("tokens de cache cobrados pelo preço de entrada request_id={RequestId} cache_tokens={CacheTokens}", requestId, usage.CacheTokens);

@@ -26,7 +26,7 @@ public class PipelineAndErrorTests
     public async Task Steps_run_in_registration_order()
     {
         var order = new List<string>();
-        var pipeline = new MessagePipeline([new Recorder("a", order), new Recorder("b", order), new Recorder("c", order)], new UnusedLedger());
+        var pipeline = TestPipelines.Create([new Recorder("a", order), new Recorder("b", order), new Recorder("c", order)], new UnusedLedger());
 
         Assert.Null(await pipeline.RunAsync(Context()));
         Assert.Equal(["a", "b", "c"], order);
@@ -36,7 +36,7 @@ public class PipelineAndErrorTests
     public async Task An_error_stops_the_sequence()
     {
         var order = new List<string>();
-        var pipeline = new MessagePipeline([new Recorder("a", order), new Recorder("b", order, CanonicalError.UnknownModel("x")), new Recorder("c", order)], new UnusedLedger());
+        var pipeline = TestPipelines.Create([new Recorder("a", order), new Recorder("b", order, CanonicalError.UnknownModel("x")), new Recorder("c", order)], new UnusedLedger());
 
         var error = await pipeline.RunAsync(Context());
 
@@ -128,11 +128,13 @@ public class PipelineAndErrorTests
     }
 }
 
-/// <summary>Ledger que nunca deve ser usado: os testes de ordem do pipeline não reservam nada.</summary>
+/// <summary>Ledger que não reserva nada: os testes de ordem do pipeline só precisam de um fechamento que não falhe.</summary>
 internal sealed class UnusedLedger : Orbita.Gateway.Core.Budget.IBudgetLedger
 {
     public Task<Orbita.Gateway.Core.Budget.ReserveResult> ReserveAsync(Orbita.Gateway.Core.Budget.ReserveRequest request, CancellationToken ct) => throw new NotSupportedException();
-    public Task SettleAsync(Orbita.Gateway.Core.Budget.ReservationRef reservation, decimal costUsd, CancellationToken ct) => throw new NotSupportedException();
-    public Task ReleaseAsync(Orbita.Gateway.Core.Budget.ReservationRef reservation, CancellationToken ct) => throw new NotSupportedException();
+    // O pipeline sempre fecha o Pedido com a linha de auditoria; os testes de ordem não olham para ela.
+    public Task SettleAsync(Orbita.Gateway.Core.Budget.ReservationRef reservation, decimal costUsd, Orbita.Gateway.Core.Audit.AuditRecord audit, CancellationToken ct) => Task.CompletedTask;
+    public Task ReleaseAsync(Orbita.Gateway.Core.Budget.ReservationRef reservation, Orbita.Gateway.Core.Audit.AuditRecord audit, CancellationToken ct) => Task.CompletedTask;
+    public Task RecordAuditAsync(string tenantId, Orbita.Gateway.Core.Audit.AuditRecord audit, CancellationToken ct) => Task.CompletedTask;
     public Task<Orbita.Gateway.Core.Budget.UsageSnapshot> GetUsageAsync(string t, string u, Guid team, decimal q, decimal c, CancellationToken ct) => throw new NotSupportedException();
 }
