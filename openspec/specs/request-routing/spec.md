@@ -67,7 +67,7 @@ Atende à história 2. Se a Rota automática escolher o premium e o Plano do Usu
 - **THEN** a Rota é `orbita-premium` com motivo `uso_de_tools`
 
 ### Requirement: Um estimador de tokens único no núcleo
-Atende à história 5. O núcleo SHALL estimar os tokens de entrada como o total de caracteres do texto das mensagens (incluindo `system`) dividido por 3 e arredondado para cima, com o divisor em configuração, e SHALL usar essa mesma função para a Rota e para o `MaxInputTokens`. A estimativa SHALL ser determinística e não chamar nenhum Provedor.
+Atende à história 5. O núcleo SHALL estimar os tokens de entrada como o total de caracteres do texto **já mascarado** das mensagens (incluindo `system`) dividido por 3 e arredondado para cima, com o divisor em configuração, e SHALL usar essa mesma função para a Rota e para o `MaxInputTokens`. A estimativa SHALL ser determinística e não chamar nenhum Provedor.
 
 #### Scenario: Conta do estimador
 - **WHEN** o texto das mensagens tem 3.000, 3.001 e 0 caracteres
@@ -80,6 +80,10 @@ Atende à história 5. O núcleo SHALL estimar os tokens de entrada como o total
 #### Scenario: Mensagem system conta
 - **WHEN** o pedido traz `system` de 3.000 caracteres e uma mensagem de 3.000 caracteres
 - **THEN** a estimativa é 2.000 tokens
+
+#### Scenario: Texto mascarado
+- **WHEN** o pedido traz um texto de 2.991 caracteres mais um e-mail de 30 caracteres, que o Mascaramento troca por `[EMAIL_1]` (9 caracteres)
+- **THEN** a estimativa é de 1.000 tokens (3.000 caracteres), e não de 1.007
 
 ### Requirement: Prompt acima do MaxInputTokens é recusado cedo
 Atende à história 4. Se o prompt estimado passar do `MaxInputTokens` do alias final da Rota, o Gateway SHALL devolver `400 context_too_large` antes de qualquer Reserva de orçamento e sem chamar o Provedor. A verificação SHALL valer para alias explícito e para `orbita-auto`.
@@ -99,7 +103,7 @@ Atende à história 4. Se o prompt estimado passar do `MaxInputTokens` do alias 
 - **THEN** o pedido segue para o Provedor
 
 ### Requirement: A Rota fica visível e registrada sem conteúdo
-Atende às histórias 1 e 3. O Gateway SHALL devolver `x-orbita-route-alias` e `x-orbita-route-reason` em toda resposta `200`, SHALL guardar o alias escolhido e o motivo no contexto do pedido para a auditoria da change `gateway-audit-pii`, e SHALL registrar no log estruturado só esses metadados, nunca o conteúdo do prompt ou da resposta.
+Atende às histórias 1 e 3. O Gateway SHALL devolver `x-orbita-route-alias` e `x-orbita-route-reason` em toda resposta `200`, SHALL gravar o alias escolhido, o Provedor, o modelo no Provedor e o motivo na linha de auditoria do Pedido (capacidade `audit-trail`), e SHALL registrar no log estruturado só esses metadados, nunca o conteúdo do prompt ou da resposta.
 
 #### Scenario: Headers e log
 - **WHEN** Bruno envia um pedido `orbita-auto` com texto reconhecível
@@ -107,7 +111,11 @@ Atende às histórias 1 e 3. O Gateway SHALL devolver `x-orbita-route-alias` e `
 
 #### Scenario: Pedido recusado antes da Rota
 - **WHEN** o pedido é recusado por `streaming_not_supported`, `invalid_request` ou `unknown_model`
-- **THEN** a resposta não traz `x-orbita-route-alias`
+- **THEN** a resposta não traz `x-orbita-route-alias` e a linha de auditoria tem alias, Provedor e motivo da Rota nulos
+
+#### Scenario: Rota na linha de auditoria
+- **WHEN** Bruno envia um pedido `orbita-auto` com `tools`
+- **THEN** a linha de auditoria traz o alias final e o motivo `uso_de_tools`, os mesmos dos headers
 
 ### Requirement: A Rota não cria estado nem isola mal os Tenants
 Atende às histórias 1 e 2. O Gateway SHALL decidir a Rota só com dados do pedido e do Plano lido do banco no mesmo pedido, sem cache ou contador em memória entre pedidos, e a Rota SHALL ser a mesma para Usuários de Tenants diferentes com o mesmo Plano e o mesmo pedido.
