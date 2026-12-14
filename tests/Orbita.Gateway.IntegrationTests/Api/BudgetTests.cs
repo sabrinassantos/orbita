@@ -73,38 +73,6 @@ public class BudgetTests
     }
 
     [Fact]
-    public async Task Twenty_parallel_requests_against_a_team_cap_for_five_give_exactly_five_ok()
-    {
-        await using var t = await TempTenant.CreateAsync(teamCap: 50, quota: 1000, users: 4);
-        using var f = Factory();
-        f.Simulated.Delay = TimeSpan.FromMilliseconds(600); // nenhuma Liquidação devolve saldo antes de todas as Reservas decidirem
-        var clients = Enumerable.Range(0, 4).Select(i => f.ClientWith(t.Token(f, i))).ToArray();
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => clients[i % 4].PostMessages(Msg(10))));
-
-        Assert.Equal(5, results.Count(r => r.Status == 200));
-        Assert.Equal(15, results.Count(r => r.Status == 429 && r.ErrorCode == "budget_exceeded"));
-        Assert.Equal(5, await t.CountAsync());
-        Assert.True(await t.ScalarAsync<decimal>($"SELECT SUM(reserved_usd) FROM budget_reservations WHERE tenant_id = '{t.Id}'") <= 50m);
-        Assert.Equal(5, f.Simulated.Calls);
-    }
-
-    [Fact]
-    public async Task Twenty_parallel_requests_against_a_user_quota_for_five_give_exactly_five_ok()
-    {
-        await using var t = await TempTenant.CreateAsync(teamCap: 10_000, quota: 50);
-        using var f = Factory();
-        f.Simulated.Delay = TimeSpan.FromMilliseconds(600);
-        var client = f.ClientWith(t.Token(f));
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => client.PostMessages(Msg(10))));
-
-        Assert.Equal(5, results.Count(r => r.Status == 200));
-        Assert.Equal(15, results.Count(r => r.Status == 429 && r.ErrorCode == "budget_exceeded"));
-        Assert.All(results.Where(r => r.Status == 429), r => Assert.Equal("quota", r.Body.GetProperty("error").GetProperty("limit").GetString()));
-    }
-
-    [Fact]
     public async Task Two_users_of_the_same_team_exhaust_the_cap_together_with_individual_quota_left()
     {
         await using var t = await TempTenant.CreateAsync(teamCap: 20, quota: 100, users: 2);

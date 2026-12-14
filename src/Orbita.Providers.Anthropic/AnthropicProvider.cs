@@ -41,9 +41,22 @@ internal sealed class RetryAfterCapture(HttpMessageHandler inner) : DelegatingHa
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var response = await base.SendAsync(request, cancellationToken);
-        if (Current.Value is { } box && response.Headers.RetryAfter is { } ra)
-            box.RetryAfterSeconds = ra.Delta is { } d ? (int)Math.Ceiling(d.TotalSeconds) : null;
+        if (Current.Value is { } box) box.RetryAfterSeconds = ParseRetryAfter(response);
         return response;
+    }
+
+    /// <summary><c>retry-after-ms</c> (milissegundos), <c>retry-after</c> em segundos ou em data HTTP; arredonda para cima, em segundos.</summary>
+    internal static int? ParseRetryAfter(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues("retry-after-ms", out var ms)
+            && double.TryParse(ms.FirstOrDefault(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var millis) && millis >= 0)
+            return (int)Math.Ceiling(millis / 1000);
+        if (response.Headers.RetryAfter is { } ra)
+        {
+            if (ra.Delta is { } delta) return (int)Math.Ceiling(delta.TotalSeconds);
+            if (ra.Date is { } date) return Math.Max(0, (int)Math.Ceiling((date - DateTimeOffset.UtcNow).TotalSeconds));
+        }
+        return null;
     }
 }
 
@@ -65,9 +78,11 @@ public sealed class CanonicalErrorChatClient(IChatClient inner) : DelegatingChat
             if (clean is not null) { clean.Tools = null; clean.ToolMode = null; }
             return await base.GetResponseAsync(messages, clean, cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // Cancelamento do cliente ou timeout da resiliência, mesmo que o SDK o tenha embrulhado em outra exceção:
+            // nunca vira provider_error (que seria repetido). Quem decide é o ResilientChatClient.
+            throw new OperationCanceledException(cancellationToken);
         }
         catch (CanonicalErrorException)
         {
@@ -88,8 +103,16 @@ public sealed class CanonicalErrorChatClient(IChatClient inner) : DelegatingChat
             if (status >= 500 || status == 408) return CanonicalError.ProviderError(retryable: true);
             return CanonicalError.ProviderError(); // 400, 401 (chave inválida), 403, 404: repetir não adianta
         }
+        // Tempo esgotado no próprio SDK ou na conexão (o token do chamador não foi cancelado).
+        if (Has<TimeoutException>(ex) || Has<TaskCanceledException>(ex)) return CanonicalError.ProviderTimeout();
         // Conexão caída, DNS e afins.
         if (ex is AnthropicIOException or HttpRequestException or IOException) return CanonicalError.ProviderError(retryable: true);
         return CanonicalError.ProviderError();
+    }
+
+    private static bool Has<T>(Exception ex) where T : Exception
+    {
+        for (var e = ex; e is not null; e = e.InnerException) if (e is T) return true;
+        return false;
     }
 }

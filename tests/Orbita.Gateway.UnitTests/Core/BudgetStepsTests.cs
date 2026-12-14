@@ -63,7 +63,7 @@ public class BudgetStepsTests
         };
     }
 
-    private static ThrottleAndReserveStep Step(FakeLedger ledger, bool blocking = true) =>
+    private static LimitAndReserveStep Step(FakeLedger ledger, bool blocking = true) =>
         new(ledger, new Flags(blocking), new BudgetOptions(), new LimitsOptions());
 
     [Fact]
@@ -87,7 +87,7 @@ public class BudgetStepsTests
     [Fact]
     public async Task Denied_reserve_returns_the_ledger_error_and_leaves_no_reservation()
     {
-        var ledger = new FakeLedger { Result = new ReserveResult.Denied(CanonicalError.BudgetExceeded("team_cap")) };
+        var ledger = new FakeLedger { Result = new ReserveResult.Denied(CanonicalError.BudgetExceeded(BudgetLimit.TeamCap)) };
         var context = Context();
 
         var error = await Step(ledger).ExecuteAsync(context, default);

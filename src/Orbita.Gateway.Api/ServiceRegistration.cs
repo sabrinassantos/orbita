@@ -70,7 +70,7 @@ public static class ServiceRegistration
         services.AddSingleton<IPipelineStep, ValidateRequestStep>();
         services.AddSingleton<IPipelineStep, RouteStep>();
         services.AddSingleton<IPipelineStep, InputSizeStep>();
-        services.AddSingleton<IPipelineStep, ThrottleAndReserveStep>();
+        services.AddSingleton<IPipelineStep, LimitAndReserveStep>();
         services.AddSingleton<IPipelineStep, ProviderCallStep>();
         services.AddSingleton<IPipelineStep, SettleStep>();
         services.AddSingleton<MessagePipeline>();

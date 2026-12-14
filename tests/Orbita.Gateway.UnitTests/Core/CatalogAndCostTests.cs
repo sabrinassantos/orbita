@@ -65,4 +65,20 @@ public class CatalogAndCostTests
         Assert.Equal(1000 * 3m / 1_000_000m + 500 * 15m / 1_000_000m, cost);
         Assert.Equal(0.0105m, cost);
     }
+
+    [Fact]
+    public void Alias_pointing_to_anthropic_without_the_adapter_registered_fails_citing_alias_and_provider()
+    {
+        var entries = new[]
+        {
+            new CatalogEntryOptions { Alias = "orbita-economico", Provider = "anthropic", UpstreamModel = "m", InputPricePerMTok = 1, OutputPricePerMTok = 5, MaxInputTokens = 1000 },
+        };
+
+        var result = CatalogValidator.Validate(entries, ["simulated"], isDevelopment: false);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("orbita-economico", error);
+        Assert.Contains("anthropic", error);
+    }
 }

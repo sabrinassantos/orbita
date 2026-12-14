@@ -50,10 +50,12 @@ interface IBudgetLedger {
 
 **Idempotência:** `Settle` e `Release` só atuam sobre `state='open'` (`UPDATE ... WHERE state='open'`), então duas chamadas contam uma vez e uma Liquidação depois de uma liberação não faz nada. `Settle` de uma Reserva vencida mas ainda `open` é aceito (o gasto real aconteceu); fica registrado em log como aviso.
 
+**Liquidação de Reserva vencida:** `Settle` aceita Reserva `open` mesmo vencida: o custo real aconteceu e precisa constar no gasto. O saldo dela pode já ter sido liberado a outros pedidos, então o Teto pode ser ultrapassado por esse valor; é limite declarado (a validação de inicialização da validade torna o caso raro).
+
 **Liquidação e auditoria:** o doc exige a linha de auditoria na mesma transação da Liquidação. Como a auditoria é da change 4, `SettleAsync` hoje abre a própria transação. A change 4 troca a assinatura para executar a Liquidação e o insert da auditoria juntos (delta de spec dela, e uma tarefa registrada aqui para não esquecer). Não se antecipa a tabela de auditoria por causa disso.
 
 ### 4. Pipeline: Reserva, chamada e compensação
-Ordem nova: usuário → streaming → validação → Rota → tamanho de entrada → **`ThrottleAndReserveStep`** → Provedor (com resiliência) → **`SettleStep`**. Um só passo faz as três checagens e a Reserva (uma chamada ao ledger, uma transação), preservando a ordem do doc (rate limit, simultâneos, orçamento). O passo guarda a Reserva no `RequestContext`.
+Ordem nova: usuário → streaming → validação → Rota → tamanho de entrada → **`LimitAndReserveStep`** → Provedor (com resiliência) → **`SettleStep`**. Um só passo faz as três checagens e a Reserva (uma chamada ao ledger, uma transação), preservando a ordem do doc (rate limit, simultâneos, orçamento). O passo guarda a Reserva no `RequestContext`.
 
 A compensação fica no `MessagePipeline.RunAsync`: um `try/finally` que, se o `RequestContext` tem Reserva ainda aberta (sem Liquidação), chama `ReleaseAsync` com `CancellationToken.None` (cancelar o pedido não pode cancelar a liberação). Assim cobre erro canônico, exceção inesperada e cancelamento do cliente num único lugar, em vez de cada passo lembrar de liberar. A queda do processo é coberta pela validade da Reserva.
 

@@ -11,56 +11,56 @@ namespace Orbita.Gateway.Data.Persistence;
 /// </summary>
 public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvider time) : IBudgetLedger
 {
-    public async Task<ReserveResult> ReserveAsync(ReserveRequest r, CancellationToken cancellationToken)
+    public async Task<ReserveResult> ReserveAsync(ReserveRequest request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var period = DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
-        var windowStart = now - r.Limits.RateWindow;
+        var windowStart = now - request.Limits.RateWindow;
 
-        await using var scope = await factory.BeginAsync(r.TenantId, cancellationToken);
+        await using var scope = await factory.BeginAsync(request.TenantId, cancellationToken);
         var db = scope.Db;
 
         // 1) Vazão, antes da trava: pedido barrado não segura a Equipe nem consome saldo.
-        var throttle = (await db.Database.SqlQuery<ThrottleRow>($"""
+        var limits = (await db.Database.SqlQuery<LimitsRow>($"""
             SELECT COUNT(*) FILTER (WHERE created_at > {windowStart})::int AS "InWindow",
                    MIN(created_at) FILTER (WHERE created_at > {windowStart}) AS "Oldest",
                    COUNT(*) FILTER (WHERE state = 'open' AND expires_at > {now})::int AS "Open"
             FROM budget_reservations
-            WHERE tenant_id = {r.TenantId} AND user_sub = {r.UserSub} AND created_at > {now - TimeSpan.FromDays(1)}
+            WHERE tenant_id = {request.TenantId} AND user_sub = {request.UserSub} AND created_at > {now - TimeSpan.FromDays(1)}
             """).ToListAsync(cancellationToken)).Single();
 
-        if (throttle.InWindow >= r.Limits.RequestsPerWindow)
+        if (limits.InWindow >= request.Limits.RequestsPerWindow)
         {
-            var oldest = throttle.Oldest ?? now;
-            var wait = (int)Math.Ceiling((oldest + r.Limits.RateWindow - now).TotalSeconds);
+            var oldest = limits.Oldest ?? now;
+            var wait = (int)Math.Ceiling((oldest + request.Limits.RateWindow - now).TotalSeconds);
             return new ReserveResult.Denied(CanonicalError.RateLimited(Math.Max(1, wait)));
         }
-        if (throttle.Open >= r.Limits.MaxConcurrent)
+        if (limits.Open >= request.Limits.MaxConcurrent)
             return new ReserveResult.Denied(CanonicalError.ConcurrencyLimitExceeded());
 
         // 2) Trava a linha da Equipe. Todo Usuário pertence a uma só Equipe, então isso serializa o Teto e a Cota.
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM teams WHERE tenant_id = {r.TenantId} AND id = {r.TeamId} FOR UPDATE", cancellationToken);
+            $"SELECT 1 FROM teams WHERE tenant_id = {request.TenantId} AND id = {request.TeamId} FOR UPDATE", cancellationToken);
 
         // 3) Saldo, já com as Reservas commitadas pelos pedidos que esperavam a trava.
-        var sums = await ReadSumsAsync(db, r.TenantId, r.UserSub, r.TeamId, period, now, cancellationToken);
-        var quota = new LimitUsage(sums.QuotaSpent, sums.QuotaReserved, r.QuotaLimit);
-        var team = new LimitUsage(sums.TeamSpent, sums.TeamReserved, r.TeamCap);
+        var sums = await ReadSumsAsync(db, request.TenantId, request.UserSub, request.TeamId, period, now, cancellationToken);
+        var quota = new LimitUsage(sums.QuotaSpent, sums.QuotaReserved, request.QuotaLimit);
+        var team = new LimitUsage(sums.TeamSpent, sums.TeamReserved, request.TeamCap);
 
-        var evaluation = BudgetPolicy.Evaluate(quota, team, r.Amount, r.Budget, r.Blocking);
+        var evaluation = BudgetPolicy.Evaluate(quota, team, request.Amount, request.Budget, request.Blocking);
         if (evaluation.BlockedBy is { } blocked)
-            return new ReserveResult.Denied(CanonicalError.BudgetExceeded(BudgetLimitNames.Of(blocked)));
+            return new ReserveResult.Denied(CanonicalError.BudgetExceeded(blocked));
 
         var id = Guid.NewGuid();
-        var expires = now + r.Budget.ReservationTtl;
+        var expires = now + request.Budget.ReservationTtl;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO budget_reservations
               (tenant_id, id, request_id, team_id, user_sub, period, reserved_usd, state, created_at, expires_at)
-            VALUES ({r.TenantId}, {id}, {r.RequestId}, {r.TeamId}, {r.UserSub}, {period}, {r.Amount}, 'open', {now}, {expires})
+            VALUES ({request.TenantId}, {id}, {request.RequestId}, {request.TeamId}, {request.UserSub}, {period}, {request.Amount}, 'open', {now}, {expires})
             """, cancellationToken);
         await scope.CommitAsync(cancellationToken);
 
-        return new ReserveResult.Accepted(new ReservationRef(r.TenantId, id), evaluation.Warning);
+        return new ReserveResult.Accepted(new ReservationRef(request.TenantId, id), evaluation.Warning);
     }
 
     public Task SettleAsync(ReservationRef reservation, decimal costUsd, CancellationToken cancellationToken) =>
@@ -112,7 +112,7 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
             WHERE tenant_id = {tenantId} AND period = {period} AND (team_id = {teamId} OR user_sub = {userSub})
             """).ToListAsync(ct)).Single();
 
-    private sealed class ThrottleRow
+    private sealed class LimitsRow
     {
         public int InWindow { get; set; }
         public DateTimeOffset? Oldest { get; set; }

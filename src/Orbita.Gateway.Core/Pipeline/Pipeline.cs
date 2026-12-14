@@ -59,7 +59,7 @@ public interface IPipelineStep
 /// Executa os passos na ordem registrada. Se o pedido termina com a Reserva ainda em aberto (erro, exceção ou cancelamento),
 /// libera a Reserva aqui, num só lugar. Queda do processo é coberta pela validade da Reserva.
 /// </summary>
-public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, IBudgetLedger? ledger = null)
+public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, IBudgetLedger ledger)
 {
     private readonly IReadOnlyList<IPipelineStep> _steps = steps.ToList();
 
@@ -82,7 +82,7 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, IBudgetLed
 
     private async Task ReleaseIfOpenAsync(RequestContext context)
     {
-        if (ledger is null || context.Reservation is null || context.ReservationClosed) return;
+        if (context.Reservation is null || context.ReservationClosed) return;
         try
         {
             // Cancelar o pedido não pode cancelar a liberação.
@@ -127,7 +127,7 @@ public sealed class ValidateRequestStep : IPipelineStep
 }
 
 /// <summary>Chama o Provedor por <see cref="IChatClient"/>, normaliza o uso e calcula o custo pelo Catálogo.</summary>
-public sealed class ProviderCallStep(IChatClientFactory clients, ResilienceOptions? resilience = null, TimeProvider? time = null) : IPipelineStep
+public sealed class ProviderCallStep(IChatClientFactory clients, ResilienceOptions resilience, TimeProvider time) : IPipelineStep
 {
     public async Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
     {
@@ -138,8 +138,7 @@ public sealed class ProviderCallStep(IChatClientFactory clients, ResilienceOptio
         ChatResponse response;
         try
         {
-            var client = clients.Get(model.Provider);
-            if (resilience is not null) client = new ResilientChatClient(client, resilience, time ?? TimeProvider.System);
+            var client = new ResilientChatClient(clients.Get(model.Provider), resilience, time);
             response = await client.GetResponseAsync(context.Request.Messages, options, cancellationToken);
         }
         catch (CanonicalErrorException ex)

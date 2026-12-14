@@ -42,21 +42,23 @@ public sealed class TempTenant : IAsyncDisposable
     public string Token(GatewayFactory f, int user = 0) => f.Issuer.Token(_subs[user], Id);
 
     /// <summary>Gasto já liquidado no mês de <paramref name="at"/> (cria a linha como o papel dono, sem passar pelo Gateway).</summary>
-    public Task SeedSpentAsync(string sub, decimal amount, DateTimeOffset at) =>
+    public Task<Guid> SeedSpentAsync(string sub, decimal amount, DateTimeOffset at) =>
         SeedAsync(sub, amount, "settled", at, at.AddMinutes(5));
 
     /// <summary>Reserva em aberto, vigente ou vencida conforme <paramref name="expires"/>.</summary>
-    public Task SeedOpenAsync(string sub, decimal amount, DateTimeOffset created, DateTimeOffset expires) =>
+    public Task<Guid> SeedOpenAsync(string sub, decimal amount, DateTimeOffset created, DateTimeOffset expires) =>
         SeedAsync(sub, amount, "open", created, expires);
 
-    private Task SeedAsync(string sub, decimal amount, string state, DateTimeOffset created, DateTimeOffset expires)
+    private async Task<Guid> SeedAsync(string sub, decimal amount, string state, DateTimeOffset created, DateTimeOffset expires)
     {
         var period = new DateOnly(created.UtcDateTime.Year, created.UtcDateTime.Month, 1).ToString("yyyy-MM-dd");
         var settled = state == "settled" ? amount.ToString(System.Globalization.CultureInfo.InvariantCulture) : "NULL";
-        return Exec(Id, FormattableString.Invariant($@"
+        var id = Guid.NewGuid();
+        await Exec(Id, FormattableString.Invariant($@"
             INSERT INTO budget_reservations (tenant_id, id, request_id, team_id, user_sub, period, reserved_usd, settled_usd, state, created_at, expires_at)
-            VALUES ('{Id}', '{Guid.NewGuid()}', 'seed_{Guid.NewGuid():N}', '{Team}', '{sub}', '{period}', {amount}, {settled}, '{state}',
+            VALUES ('{Id}', '{id}', 'seed_{Guid.NewGuid():N}', '{Team}', '{sub}', '{period}', {amount}, {settled}, '{state}',
                     '{created.UtcDateTime:O}', '{expires.UtcDateTime:O}')"));
+        return id;
     }
 
     public Task<long> CountAsync(string where = "TRUE") =>

@@ -18,7 +18,7 @@
 ## 2. História 1: bloqueio e aviso no pipeline
 
 - [x] 2.1 Adicionar a `CanonicalError` as fábricas `BudgetExceeded(limite)`, `RateLimited`, `ConcurrencyLimitExceeded` e `ProviderRateLimited` e o campo opcional `RetryAfterSeconds`; a borda Anthropic escreve `retry-after` e o limite barrado em `error`; verificar com testes unitários e de contrato do formato de erro (`error.code` e `x-orbita-error-code`).
-- [x] 2.2 Criar `ThrottleAndReserveStep` entre `InputSizeStep` e o Provedor, consultando `IFeatureFlags` (`BudgetBlocking`) e gravando Reserva e aviso no `RequestContext`; registrar em `ServiceRegistration`; verificar com testes de integração: bloqueio por Teto com dois Usuários da mesma Equipe (Cota sobrando), bloqueio por Cota com Teto sobrando, exatamente 100% aceito e Equipe de outro Tenant sem interferência.
+- [x] 2.2 Criar `LimitAndReserveStep` entre `InputSizeStep` e o Provedor, consultando `IFeatureFlags` (`BudgetBlocking`) e gravando Reserva e aviso no `RequestContext`; registrar em `ServiceRegistration`; verificar com testes de integração: bloqueio por Teto com dois Usuários da mesma Equipe (Cota sobrando), bloqueio por Cota com Teto sobrando, exatamente 100% aceito e Equipe de outro Tenant sem interferência.
 - [x] 2.3 Escrever o header `x-orbita-budget-warning` na borda (`quota=85`, `team_cap=95`, ausente abaixo de 80%, percentual configurável); verificar com testes de integração dos quatro cenários de aviso.
 - [x] 2.4 Cobrir a flag `BudgetBlocking`: desligada, o pedido acima de 100% segue com aviso (percentual acima de 100) e a Reserva existe; ligada, `429`; os limites de vazão seguem valendo; verificar com testes de integração via variável de ambiente (padrão do `FeatureFlagsEnvironmentTests`).
 - [x] 2.5 Mover o cálculo do custo e a Liquidação para o `SettleStep` depois do Provedor (custo pelo núcleo, tokens de cache cobrados pelo preço de entrada com aviso em log só com metadados); verificar com testes: Simulated com uso em contadores próprios e Provedor devolvendo tokens de cache.
@@ -56,3 +56,13 @@
 
 - [x] 7.1 Rodar todos os testes por Docker (`docker compose --profile tests run --rm --build tests`) e conferir que não há `.env` nem `secrets.json` no diff; verificar saída verde.
 - [x] 7.2 Atualizar o `AI-LOG.md`: o que foi pedido, o que a IA gerou e o que foi corrigido (inclusive erros da IA), e registrar a pendência de preços reais, a Liquidação que passa a ser transacional com a auditoria na change `gateway-audit-pii` e os limites declarados (folga dos limites de vazão, Liquidação que falha depois da resposta paga).
+
+## 8. Correções da revisão de código (`mattpocock-skills:code-review`)
+
+- [x] 8.1 Renomear `Throttle`/`Throttling` para `RateLimit`/`Limits` (o glossário põe `Throttling` em `_Avoid_`): `LimitAndReserveStep`, `RequestLimitsTests`, capacidade `request-limits`; verificar com `grep -i throttl` sem resultado fora do glossário e do `AI-LOG.md`.
+- [x] 8.2 Liquidação e liberação idempotentes e Reserva vencida liquidada, direto no ledger contra o Postgres (`LedgerTests`); verificar os cenários novos de `budget-enforcement`.
+- [x] 8.3 `provider_rate_limited` sem `retry-after` do Provedor sai com o teto de espera; verificar com teste unitário do `ResilientChatClient`.
+- [x] 8.4 Adaptador Anthropic: ler `retry-after-ms` e data HTTP, mapear timeout para `provider_timeout`, propagar cancelamento embrulhado pelo SDK; verificar com os testes novos de `AnthropicProviderTests`.
+- [x] 8.5 Teste de que alias `anthropic` sem adaptador falha citando alias e provedor (`CatalogValidator`); verificar com teste unitário.
+- [x] 8.6 Tirar parâmetros opcionais que desligavam a liberação e a resiliência em silêncio (`MessagePipeline` e `ProviderCallStep`), `BudgetExceeded` por enum e validador em arquivo próprio; verificar com a suíte inteira verde.
+- [x] 8.7 Isolar as rajadas de 20 pedidos paralelos numa coleção sem paralelismo (`ConcurrencyTests`), por uma falha intermitente em execução completa; segurar o Provedor num portão até as 20 Reservas serem decididas (sem depender de `Delay`) e incluir a distribuição de status na mensagem de falha; verificar com 15 execuções completas seguidas verdes.

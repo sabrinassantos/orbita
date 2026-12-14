@@ -1,10 +1,10 @@
-# Spec Delta
+# provider-resilience Specification
 
 ## Purpose
 
 Define como o Gateway se comporta quando o Provedor demora ou falha: timeout por chamada, no máximo um retry com backoff, os erros canônicos devolvidos ao cliente e a garantia de que a Reserva nunca fica presa. Atende à história 3 da proposta.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Timeout por chamada ao Provedor
 Atende à história 3. O Gateway SHALL limitar cada chamada ao Provedor por um timeout configurável. Estourado o tempo, SHALL devolver `504 provider_timeout`, liberar a Reserva e não tentar novamente.
@@ -57,6 +57,11 @@ Atende à história 3. Falha após o retry SHALL virar `502 provider_error` (con
 - **GIVEN** o Simulated falhando com `429` nas duas chamadas
 - **WHEN** um pedido aceito é enviado
 - **THEN** a resposta é `429` com `error.code: provider_rate_limited` e `retry-after`, e `x-orbita-error-code` é `provider_rate_limited`
+
+#### Scenario: 429 persistente sem retry-after do Provedor
+- **GIVEN** o Provedor devolvendo `429` nas duas chamadas, sem `retry-after`
+- **WHEN** um pedido aceito é enviado
+- **THEN** a resposta é `429 provider_rate_limited` e o header `retry-after` traz o teto de espera configurado, em segundos (no mínimo 1)
 
 #### Scenario: Exceção inesperada do adaptador
 - **WHEN** o adaptador lança uma exceção que não é erro canônico

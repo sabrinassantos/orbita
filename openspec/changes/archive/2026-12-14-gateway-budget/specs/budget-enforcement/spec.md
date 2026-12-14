@@ -122,8 +122,22 @@ Atende à história 2. Depois da resposta do Provedor, o Gateway SHALL liquidar 
 - **THEN** esses tokens são cobrados pelo preço de entrada e o log traz um aviso sem conteúdo
 
 #### Scenario: Liquidação duas vezes
-- **WHEN** a Liquidação da mesma Reserva é pedida duas vezes
-- **THEN** o gasto é contado uma só vez
+- **WHEN** a Liquidação da mesma Reserva é pedida duas vezes, com valores diferentes
+- **THEN** o gasto é contado uma só vez, com o primeiro valor
+
+#### Scenario: Liquidação depois da liberação
+- **GIVEN** uma Reserva já liberada
+- **WHEN** a Liquidação é pedida
+- **THEN** nada muda: o gasto não é contado e a Reserva continua liberada
+
+#### Scenario: Liberação depois da Liquidação
+- **WHEN** a Reserva liquidada é liberada
+- **THEN** o gasto liquidado continua contado
+
+#### Scenario: Liquidação de Reserva vencida
+- **GIVEN** uma Reserva em aberto cuja validade já passou, e o saldo dela já liberado para outros pedidos
+- **WHEN** a Liquidação chega (Provedor lento demais para a validade)
+- **THEN** o custo real é contado no mês da Reserva, porque a resposta já foi paga; o Teto pode ser ultrapassado por esse valor, e isso é limite declarado do MVA (a validação de inicialização existe para tornar o caso raro)
 
 ### Requirement: Falha libera a Reserva
 Atende às histórias 2 e 3. Se o pedido terminar sem Liquidação (erro do Provedor, timeout, exceção do adaptador ou cancelamento do cliente), o Gateway SHALL liberar a Reserva, sem contar gasto.

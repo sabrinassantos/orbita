@@ -61,7 +61,7 @@ Atende à história 1. O Gateway SHALL recusar com `400 invalid_request` o corpo
 - **THEN** a resposta é `400` com `error.code: unsupported_content` e o Provedor não é chamado
 
 ### Requirement: Falha do Provedor vira erro canônico
-Atende às histórias 1 e 6. Um erro do adaptador do Provedor SHALL chegar ao cliente como erro canônico (`provider_error`, `provider_timeout`), nunca como `500` nem no formato do Provedor. Retry, `provider_rate_limited` e liberação de Reserva ficam na change `gateway-budget`.
+Atende às histórias 1 e 6. Um erro do adaptador do Provedor SHALL chegar ao cliente como erro canônico (`provider_error`, `provider_timeout`, `provider_rate_limited`), nunca como `500` nem no formato do Provedor. Timeout, retry, `provider_rate_limited` e a liberação da Reserva ficam definidos na capacidade `provider-resilience`.
 
 #### Scenario: Timeout do Provedor
 - **GIVEN** o Simulated configurado para falhar com `provider_timeout`
@@ -71,6 +71,11 @@ Atende às histórias 1 e 6. Um erro do adaptador do Provedor SHALL chegar ao cl
 #### Scenario: Exceção inesperada do adaptador
 - **WHEN** o adaptador lança uma exceção que não é erro canônico
 - **THEN** a resposta é `502` com `error.code: provider_error`
+
+#### Scenario: Limite do Provedor
+- **GIVEN** o Simulated configurado para falhar com `provider_rate_limited` em toda chamada
+- **WHEN** um pedido válido é enviado
+- **THEN** a resposta é `429` com `error.code: provider_rate_limited` e o header `retry-after`
 
 ### Requirement: Erro canônico no núcleo, traduzido na borda
 Atende às histórias 1 e 6. O núcleo SHALL conhecer apenas status e código estável do erro. Uma única função de borda SHALL converter para o formato de erro da Anthropic, com `error.type`, `error.code`, `request_id` e o header `x-orbita-error-code`.

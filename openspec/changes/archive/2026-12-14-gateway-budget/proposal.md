@@ -78,7 +78,7 @@ O desafio exige "orçamento mensal por equipe, com aviso e bloqueio". Hoje o Gat
 
 ### New Capabilities
 - `budget-enforcement`: Reserva atômica, Liquidação, Cota, Teto da equipe, validade da Reserva, mês UTC, aviso, bloqueio e a flag `BudgetBlocking`.
-- `request-throttling`: rate limit e limite de pedidos simultâneos por Usuário, e a ordem das checagens.
+- `request-limits`: rate limit e limite de pedidos simultâneos por Usuário, e a ordem das checagens.
 - `provider-resilience`: timeout, retry único, mapeamento dos erros do Provedor (`502`, `504`, `429 provider_rate_limited`) e liberação da Reserva.
 - `usage-meter`: `GET /v1/usage`, com isolamento entre Tenants.
 - `anthropic-provider`: adaptador da Anthropic como `IChatClient`, credencial por ambiente e ausência de chave.

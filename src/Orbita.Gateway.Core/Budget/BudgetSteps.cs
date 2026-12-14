@@ -8,7 +8,7 @@ namespace Orbita.Gateway.Core.Budget;
 /// Rate limit, pedidos simultâneos e orçamento, nessa ordem, numa só chamada ao ledger (uma transação).
 /// Pedido barrado não cria Reserva e não chega ao Provedor.
 /// </summary>
-public sealed class ThrottleAndReserveStep(IBudgetLedger ledger, IFeatureFlags flags, BudgetOptions budget, LimitsOptions limits) : IPipelineStep
+public sealed class LimitAndReserveStep(IBudgetLedger ledger, IFeatureFlags flags, BudgetOptions budget, LimitsOptions limits) : IPipelineStep
 {
     public async Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
     {

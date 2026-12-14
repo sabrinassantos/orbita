@@ -94,7 +94,7 @@ public class UsageTests
     }
 
     [Fact]
-    public async Task Usage_has_no_side_effects_and_ignores_the_throttle_limits()
+    public async Task Usage_has_no_side_effects_and_ignores_the_request_limits()
     {
         await using var t = await TempTenant.CreateAsync(1000, 1000);
         using var f = new GatewayFactory(extraConfig: new() { ["Orbita:Limits:RequestsPerWindow"] = "3", ["Orbita:Limits:MaxConcurrent"] = "1" });

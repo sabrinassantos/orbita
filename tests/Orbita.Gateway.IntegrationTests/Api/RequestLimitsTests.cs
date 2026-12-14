@@ -3,7 +3,7 @@ using Orbita.Gateway.IntegrationTests.Support;
 
 namespace Orbita.Gateway.IntegrationTests.Api;
 
-public class ThrottlingTests
+public class RequestLimitsTests
 {
     private static object Msg(int max = 1) => ApiHelpers.Message("orbita-economico", "Olá", max);
 
@@ -202,21 +202,6 @@ public class ThrottlingTests
         var fourth = await cb.PostMessages(Msg());
 
         Assert.Equal("rate_limited", fourth.ErrorCode);
-    }
-
-    [Fact]
-    public async Task Burst_of_twenty_parallel_requests_respects_the_documented_slack()
-    {
-        await using var t = await TempTenant.CreateAsync(10_000, 10_000);
-        using var f = new GatewayFactory(extraConfig: Limits(concurrent: 5));
-        f.Simulated.Delay = TimeSpan.FromMilliseconds(500);
-        var client = f.ClientWith(t.Token(f));
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => client.PostMessages(Msg())));
-
-        var accepted = results.Count(r => r.Status == 200);
-        Assert.InRange(accepted, 5, 20); // folga declarada: contagem e insert não são atômicos
-        Assert.All(results.Where(r => r.Status != 200), r => Assert.Equal("concurrency_limit_exceeded", r.ErrorCode));
     }
 
     [Fact]

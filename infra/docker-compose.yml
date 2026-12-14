@@ -45,7 +45,7 @@ services:
     environment:
       # Desenvolvimento: habilita o /dev/token e aceita preço "a preencher" (com aviso).
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Orbita: Host=postgres;Port=5432;Database=orbita;Username=orbita_app;Password=${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+      ConnectionStrings__Orbita: Host=postgres;Port=5432;Database=orbita;Username=orbita_app;Password=${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env};GSS Encryption Mode=Disable
       Auth__DevSigning__PrivateKeyPath: /data/dev-keys/dev-signing.pem
       # Provedor real (opcional). Sem chave, o adaptador Anthropic nem é registrado e tudo opera no Simulated.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

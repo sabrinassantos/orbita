@@ -130,6 +130,18 @@ public class ResilientChatClientTests
     }
 
     [Fact]
+    public async Task Persistent_provider_429_without_retry_after_still_tells_the_client_how_long_to_wait()
+    {
+        var (client, simulated, time) = Build(o => o.RetryAfterCap = TimeSpan.FromSeconds(5));
+        simulated.Enqueue(new CanonicalErrorException(CanonicalError.ProviderRateLimited()));
+        simulated.Enqueue(new CanonicalErrorException(CanonicalError.ProviderRateLimited()));
+
+        var ex = await Assert.ThrowsAsync<CanonicalErrorException>(() => Drive(client.GetResponseAsync(Messages), time));
+
+        Assert.Equal(("provider_rate_limited", 5), (ex.Error.Code, ex.Error.RetryAfterSeconds));
+    }
+
+    [Fact]
     public async Task Timeout_becomes_provider_timeout_and_is_not_retried()
     {
         var (client, simulated, time) = Build(o => o.ProviderTimeout = TimeSpan.FromMilliseconds(200));

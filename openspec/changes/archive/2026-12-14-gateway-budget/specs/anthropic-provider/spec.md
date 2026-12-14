@@ -51,6 +51,21 @@ Atende às histórias 3 e 6. O adaptador SHALL converter timeout, falha de conex
 - **WHEN** o adaptador é chamado
 - **THEN** ele lança o erro canônico de limite do Provedor com espera de 3 s
 
+#### Scenario: retry-after em outros formatos
+- **GIVEN** a API devolvendo `429` com `retry-after-ms: 1500`, ou com `retry-after` em data HTTP
+- **WHEN** o adaptador é chamado
+- **THEN** a espera do erro canônico é arredondada para cima, em segundos (2 s no primeiro caso)
+
+#### Scenario: Tempo esgotado no SDK
+- **GIVEN** a chamada HTTP estourando o próprio tempo (cancelamento por timeout sem o cliente ter cancelado)
+- **WHEN** o adaptador é chamado
+- **THEN** ele lança o erro canônico `provider_timeout`, que a resiliência não repete
+
+#### Scenario: Cancelamento embrulhado pelo SDK
+- **GIVEN** o token do chamador cancelado e o SDK devolvendo outra exceção no lugar do cancelamento
+- **WHEN** o adaptador é chamado
+- **THEN** ele propaga o cancelamento, nunca um `provider_error` repetível
+
 #### Scenario: 529 sobrecarregado
 - **GIVEN** a API devolvendo 5xx
 - **WHEN** o adaptador é chamado

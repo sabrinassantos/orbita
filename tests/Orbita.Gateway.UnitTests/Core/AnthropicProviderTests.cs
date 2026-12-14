@@ -77,6 +77,50 @@ public class AnthropicProviderTests
         Assert.Equal(("provider_rate_limited", 429, 3, true), (error.Code, error.Status, error.RetryAfterSeconds, error.Retryable));
     }
 
+    [Fact]
+    public async Task Provider_retry_after_ms_is_read_and_rounded_up_to_seconds()
+    {
+        var error = await Fail(new FakeApi(_ => Json((HttpStatusCode)429, """{"type":"error","error":{"type":"rate_limit_error","message":"x"}}""",
+            r => r.Headers.Add("retry-after-ms", "1500"))));
+
+        Assert.Equal(2, error.RetryAfterSeconds);
+    }
+
+    [Fact]
+    public async Task Provider_retry_after_as_an_http_date_is_read()
+    {
+        var error = await Fail(new FakeApi(_ => Json((HttpStatusCode)429, """{"type":"error","error":{"type":"rate_limit_error","message":"x"}}""",
+            r => r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(30)))));
+
+        Assert.InRange(error.RetryAfterSeconds!.Value, 28, 31);
+    }
+
+    [Fact]
+    public async Task Provider_429_without_any_retry_after_has_none_here_and_the_resilience_adds_a_default()
+    {
+        var error = await Fail(new FakeApi(_ => Json((HttpStatusCode)429, """{"type":"error","error":{"type":"rate_limit_error","message":"x"}}""")));
+
+        Assert.Null(error.RetryAfterSeconds);
+        Assert.True(error.Retryable);
+    }
+
+    [Fact]
+    public async Task Timeout_inside_the_http_call_becomes_provider_timeout_and_is_not_retryable()
+    {
+        var error = await Fail(new FakeApi(_ => throw new TaskCanceledException("tempo esgotado", new TimeoutException())));
+
+        Assert.Equal(("provider_timeout", 504, false), (error.Code, error.Status, error.Retryable));
+    }
+
+    [Fact]
+    public async Task Cancelled_token_is_never_mapped_to_a_provider_error_even_if_the_sdk_wraps_it()
+    {
+        using var cts = new CancellationTokenSource();
+        var api = new FakeApi(_ => { cts.Cancel(); throw new HttpRequestException("abortada"); });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Client(api).GetResponseAsync(Msgs, Options(), cts.Token));
+    }
+
     [Theory]
     [InlineData(500)]
     [InlineData(529)]

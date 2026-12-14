@@ -182,7 +182,7 @@ public class BudgetConfigurationValidatorTests
     [Theory]
     [InlineData(0, 5)]
     [InlineData(30, 0)]
-    public void Throttle_limits_must_be_at_least_one(int perWindow, int concurrent)
+    public void Request_limits_must_be_at_least_one(int perWindow, int concurrent)
     {
         var errors = Validate((_, l, _) => { l.RequestsPerWindow = perWindow; l.MaxConcurrent = concurrent; });
 
