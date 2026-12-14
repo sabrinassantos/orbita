@@ -1,0 +1,14 @@
+# CLI `orbita` da Frente Dev (perfil `dev-cli` do compose). Só o projeto Orbita.Dev.Cli: fala com o Gateway por HTTP.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY agents ./agents
+RUN dotnet publish agents/Orbita.Dev.Cli/Orbita.Dev.Cli.csproj -c Release -o /app
+
+# A CLI chama `git diff`: a imagem de runtime precisa do git.
+FROM mcr.microsoft.com/dotnet/runtime:10.0
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /app ./
+# O repositório é montado somente leitura e o dono do volume não é o usuário do contêiner: sem isso o git recusa ("dubious ownership").
+ENTRYPOINT ["sh", "-c", "git config --global --add safe.directory /workspace && exec dotnet /app/orbita.dll \"$@\"", "orbita"]

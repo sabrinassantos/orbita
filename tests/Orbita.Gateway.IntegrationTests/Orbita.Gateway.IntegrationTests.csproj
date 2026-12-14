@@ -27,6 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\agents\Orbita.Dev.Cli\Orbita.Dev.Cli.csproj" />
     <ProjectReference Include="..\..\evals\Orbita.Evals\Orbita.Evals.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Api\Orbita.Gateway.Api.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Data\Orbita.Gateway.Data.csproj" />

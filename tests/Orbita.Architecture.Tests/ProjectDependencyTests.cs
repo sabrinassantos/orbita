@@ -94,6 +94,35 @@ public class ProjectDependencyTests
         Assert.True(evals[0].References.Count == 0, "Orbita.Evals referencia: " + string.Join(", ", evals[0].References));
     }
 
+    public static bool ReferencesDevCli(IReadOnlyList<string> references) => references.Contains("Orbita.Dev.Cli");
+
+    [Fact]
+    public void Nothing_in_src_references_the_dev_cli()
+    {
+        var bad = Projects("src").Where(p => ReferencesDevCli(p.References)).Select(p => p.Project).ToList();
+
+        Assert.True(bad.Count == 0, "Projetos de src/ que referenciam Orbita.Dev.Cli: " + string.Join(", ", bad));
+    }
+
+    [Fact]
+    public void The_dev_cli_references_no_other_project()
+    {
+        var cli = Projects("agents").Where(p => p.Project == "Orbita.Dev.Cli").ToList();
+
+        Assert.Single(cli);
+        Assert.True(cli[0].References.Count == 0, "Orbita.Dev.Cli referencia: " + string.Join(", ", cli[0].References));
+    }
+
+    [Fact]
+    public void The_dev_cli_rules_do_catch_forbidden_references()
+    {
+        var apiToCli = ProjectReferences("""<Project><ItemGroup><ProjectReference Include="..\..\agents\Orbita.Dev.Cli\Orbita.Dev.Cli.csproj" /></ItemGroup></Project>""");
+        var cliToCore = ProjectReferences("""<Project><ItemGroup><ProjectReference Include="..\..\src\Orbita.Gateway.Core\Orbita.Gateway.Core.csproj" /></ItemGroup></Project>""");
+
+        Assert.True(ReferencesDevCli(apiToCli));
+        Assert.NotEmpty(cliToCore); // a CLI só pode ter lista vazia: a regra acima falha com esta referência
+    }
+
     [Fact]
     public void The_csproj_rules_do_catch_forbidden_references()
     {

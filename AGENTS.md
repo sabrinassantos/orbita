@@ -23,7 +23,7 @@ Se uma decisão não estiver nesses arquivos, pergunte à Sabrina. Não invente 
 | Pasta | Conteúdo |
 |---|---|
 | `src/` | Gateway (.NET): `Orbita.Gateway.Core` e `Orbita.Providers.*` |
-| `agents/` | CLI Dev |
+| `agents/` | CLI Dev (`Orbita.Dev.Cli`, executável `orbita`) e o Agente de revisão em `agents/definitions/` |
 | `web/office/` | Protótipo Office (HTML e JS estático) |
 | `db/` | Migrations do Postgres |
 | `evals/` | Casos e rubrica dos evals com juiz LLM |
@@ -56,12 +56,15 @@ Se uma decisão não estiver nesses arquivos, pergunte à Sabrina. Não invente 
 
 ## Comandos
 
-Copie `.env.example` para `.env` e preencha as três senhas (o `.env` nunca vai para o Git). Para o Gateway e os testes só é preciso Docker.
+O `.env` é opcional: sem ele, o compose usa senhas de desenvolvimento (só em `127.0.0.1`) e o adaptador Simulated, então `docker compose up --build` funciona de um clone limpo. Copie `.env.example` para `.env` só para trocar senhas, portas ou ligar a Anthropic (o `.env` nunca vai para o Git). Para o Gateway e os testes só é preciso Docker.
 
 - Subir tudo (Postgres, migrations com seed e Gateway em `http://127.0.0.1:8080`): `docker compose up --build`
+- Painel de observabilidade (Aspire Dashboard, anônimo, só em `127.0.0.1`): `http://127.0.0.1:18888` (mude com `DASHBOARD_PORT` no `.env`). Mostra métricas de custo, tokens e latência por Tenant, Equipe e Frente, traces e logs do Gateway. Em memória: reiniciar apaga. Sem `OTEL_EXPORTER_OTLP_ENDPOINT`, o Gateway não exporta nada.
 - Token de teste (só em Development): `POST /dev/token` com `{"sub","tenant_id","client_id"}`. Usuários do seed: Ana (`a0000000-0000-4000-8000-000000000001`, tenant `vertice`, Plano básico) e Bruno (`b0000000-0000-4000-8000-000000000002`, tenant `acme`, Plano premium).
 - Todos os testes, só com Docker: `docker compose --profile tests run --rm --build tests`
 - Testes fora do Docker: `docker compose up -d postgres migrate`, depois `dotnet test Orbita.sln` (o Postgres do compose escuta em `127.0.0.1:5433`)
 - Build: `dotnet build Orbita.sln`
+- Análise estática (SonarQube, perfil opcional): `docker compose --profile sonar up -d sonarqube` (UI em `http://127.0.0.1:9100`, login inicial `admin`/`admin`), depois `docker compose --profile sonar run --rm --build sonar-scan` (sem `SONAR_TOKEN`, o scan gera o token com o login `admin`/`admin`; se você trocou a senha, defina `SONAR_TOKEN` no `.env`). A Community não analisa PR, só a branch principal.
 - Migrations: SQL versionado em `db/migrations` (Flyway, serviço `migrate`); o seed fica em `db/seed` e só roda em desenvolvimento e testes. Mudar uma migration já aplicada falha por checksum: crie uma nova versão.
-- Evals: serão registrados quando a change `quality-evals` chegar.
+- CLI Dev (só com Docker, sem chave): `docker compose --profile dev-cli run --rm --build dev-cli review --diff HEAD~1 --context <arquivo>` e `docker compose --profile dev-cli run --rm dev-cli usage`. A revisão vai para a saída padrão, o resto para a de erro; saída 0 ok, 1 entrada inválida, 2 o Gateway recusou, 3 configuração ou conexão. Fora do Docker: `dotnet run --project agents/Orbita.Dev.Cli -- review --diff HEAD~1`. A CLI não referencia `Core`, `Data` nem `Api` (teste de arquitetura).
+- Evals (sob demanda, custa dinheiro): com `ANTHROPIC_API_KEY`, `ORBITA_ECONOMICO_PROVIDER=anthropic`, `ORBITA_PREMIUM_PROVIDER=anthropic` e os preços reais no `.env`, suba o Gateway (`docker compose up -d --build`) e rode `docker compose --profile evals run --rm --build evals`. Passam pelo Gateway na equipe `Evals` (Teto de 10 USD, Usuário `Evals`). O relatório sai em `docs/resultados/evals-AAAA-MM-DD.md`; código de saída 0 aprova, 1 reprova (gate global ou piso por caso), 2 interrompe por orçamento e 3 é configuração inválida. `EVALS_RUNS` muda as execuções por caso (padrão 3). Sem `temperature` (os modelos Claude 5 recusam): o juiz não é determinístico.

@@ -15,7 +15,7 @@ A Órbita é uma plataforma de IA com três Frentes (Office, Dev e Gateway) que 
 | Gateway | .NET, sem estado, formato da API da Anthropic na entrada, rota entre `orbita-economico` e `orbita-premium`, Mascaramento de PII, orçamento por Equipe com aviso e bloqueio | ADR-001 |
 | Auditoria | Uma linha por pedido, só insert, sem conteúdo de prompt ou resposta, imutável para a aplicação por privilégio, trigger e RLS | ADR-004 |
 | Observabilidade | OpenTelemetry (custo, tokens e latência por Tenant, Equipe e Frente) enviado a um Aspire Dashboard no Compose | `decisoes-mva.md` |
-| Avaliação de qualidade | Cerca de 10 casos com juiz LLM, rubrica e nota de 1 a 5, sob demanda, passando pelo Gateway numa equipe `evals` | `decisoes-mva.md` |
+| Avaliação de qualidade | 6 casos com juiz LLM, rubrica e nota de 1 a 5, sob demanda, passando pelo Gateway numa equipe `Evals`; gate global mais piso por caso; sem `temperature` 0 (os modelos Claude 5 recusam) | `decisoes-mva.md` |
 
 ### Específico de cada Frente
 
@@ -67,6 +67,8 @@ Entrega parcial documentada, como o desafio permite.
 - **Auditoria:** imutável para a aplicação, não à prova de adulteração por quem administra o banco. Falha ao gravar a auditoria: o pedido bloqueado falha com `503 audit_unavailable` (falha fechada); o pedido que já chamou o Provedor tem uma segunda tentativa e, se persistir, devolve a resposta (ou o erro original do Provedor), a Reserva vence sozinha, o registro de contingência vai para o log (só metadados) e o custo desse pedido fica sem registro na trilha.
 - **Rate limit:** sob concorrência pesada a contagem pode passar do limite por uma pequena folga.
 - **Mascaramento:** por formato (CPF por extenso, com espaços ou quebrado em linhas não é detectado); no streaming só vai a máscara de ida, sem restauração na volta.
+- **Juiz dos evals:** não é determinístico, porque Haiku 5.5 e Sonnet 5.5 recusam `temperature` (e, desde 21/10/2026, todo modelo recusa `temperature`, `top_p` e `top_k`). Com dois aliases, o econômico é julgado pelo premium e o premium, pelo econômico, ou seja, um juiz mais fraco avalia o premium. Os limites do gate (média 4, 90% com nota 3 ou mais, piso por caso) são hipóteses, calibradas na Fase 1 com o histórico dos relatórios.
+- **`temperature` no Gateway:** o Gateway repassa o `temperature` de um cliente ao provedor; com modelo Claude 5 o cliente recebe o `400` do provedor. Ignorar o parâmetro ou recusá-lo com erro legível fica fora do MVA.
 - **Idempotência:** ausente; um cliente que repete o pedido por timeout é cobrado duas vezes.
 - **LGPD:** só os controles técnicos (mascaramento, auditoria sem conteúdo, isolamento). RIPD, base legal, política de retenção e contrato com o provedor ficam para a Fase 1, e a API da Anthropic é transferência internacional de dados.
 - **Administração do Tenant:** a API de administração (`gateway-admin`) e a criação de usuários ficam fora do MVA; o seed cria os Tenants `vertice` e `acme`, a Ana e o Bruno.
@@ -74,7 +76,7 @@ Entrega parcial documentada, como o desafio permite.
 
 ## 5. Estratégia de testes
 
-Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento determinístico, rodam a cada commit contra o adaptador Simulated, sem chave e sem custo. **Evals** medem a qualidade das respostas com um modelo juiz, rodam sob demanda e exigem a chave real da Anthropic.
+Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento determinístico, rodam a cada commit contra o adaptador Simulated, sem chave e sem custo. **Evals** medem a qualidade das respostas com um modelo juiz, rodam sob demanda e exigem a chave real da Anthropic. O juiz não é determinístico (os modelos Claude 5 recusam `temperature`), então a nota se estabiliza por rubrica objetiva, N execuções por caso, média e um piso por caso: nenhum caso pode ter média abaixo de 3 nem mais da metade das execuções abaixo de 3, mesmo que a média geral passe.
 
 | Tipo | O que prova | Projeto | Quando roda |
 |---|---|---|---|
@@ -83,17 +85,17 @@ Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento
 | Isolamento entre Tenants | Um usuário nunca recebe dado de outro, em API e em banco | `IsolationTests`, `RlsTests` | Todo commit |
 | Concorrência | Reserva atômica e limites de vazão sob pedidos paralelos | `ConcurrencyTests`, `LedgerTests` | Todo commit |
 | Contrato | O SDK oficial da Anthropic funciona contra o Gateway em `/v1/messages` e `/v1/models`, sem streaming | `SdkMessagesTests`, `SdkModelsTests`, `SdkErrorsTests` | Todo commit, sem chave |
-| Arquitetura | `Core` sem referência a provedor, EF Core ou Npgsql; versão do SDK fixa; observabilidade no Compose | `Orbita.Architecture.Tests` | Todo commit |
-| Evals | Qualidade: resumo do Office, reidentificação de CPF e e-mail, review do Dev, suficiência do modelo econômico | `evals/` | Sob demanda, com chave |
+| Arquitetura | `Core` sem referência a provedor, EF Core ou Npgsql; Gateway sem estado em memória; adaptadores sem referência entre si; nada de `src/` depende do runner dos evals; toda tabela com `tenant_id` e RLS forçado (esta no `IntegrationTests`, contra o Postgres); versão do SDK fixa; observabilidade e serviço `evals` no Compose | `Orbita.Architecture.Tests` | Todo commit |
+| Evals | Qualidade: resumo do Office sem invenção, reidentificação de CPF e e-mail, review do Dev, suficiência do modelo econômico, admissão de desconhecimento e formato pedido | `evals/` | Sob demanda, com chave |
 
 **Por que Postgres real.** Os testes de integração rodam contra o Postgres do Compose, e não contra InMemory ou SQLite, porque estes não reproduzem o bloqueio de linha (`FOR UPDATE`) nem o RLS, que são o que se quer provar.
 
 **Como rodar** (só com Docker): `docker compose --profile tests run --rm --build tests`. Fora do Docker: `docker compose up -d postgres migrate` e depois `dotnet test Orbita.sln`. O comando completo leva cerca de 10 minutos.
 
-**Evidência da última execução (14/12/2026).** O comando acima terminou com código de saída 0, sem teste com falha. O código tem 399 métodos de teste (`[Fact]` e `[Theory]`): 156 unitários, 237 de integração e 6 de arquitetura. Cada `[Theory]` roda mais de um caso, então o total executado é maior. Não registrei a linha de resumo do executor, por isso não cito o total executado.
+**Evidência da última execução (14/12/2026).** `docker compose --profile tests run --rm --build tests` terminou com código de saída 0 e **608 testes executados, nenhum com falha**: 20 de arquitetura, 295 unitários e 293 de integração (resumo do executor, sem `ANTHROPIC_API_KEY`). Os evals não entram nessa contagem: rodam à parte, com chave.
 
 **O que não é coberto, e por quê**
-- **Evals:** a pasta `evals/` ainda não tem casos nem resultados (change `quality-evals`). Até lá, a qualidade das respostas não está medida.
+- **Evals:** rodados uma vez com modelos reais em 14/12/2026 (Haiku 5.5 e Sonnet 5.5, 6 casos × 3 execuções): nota média 4,94, 100% das execuções com nota 3 ou mais, nenhum caso reprovado no piso, custo de cerca de US$ 0,05 (`docs/resultados/evals-2026-12-14-3.md`). É uma amostra pequena e o juiz não é determinístico: o resultado indica, não garante, e os limites do gate são hipóteses. As duas rodadas anteriores do mesmo dia, em `docs/resultados/`, revelaram defeitos do próprio runner (limite de 30 pedidos por minuto, `max_tokens` curto e juiz sem acesso aos valores mascarados) e foram corrigidos.
 - **Streaming:** o MVA recusa `stream: true`, então não há teste de fidelidade de streaming com tools.
 - **Carga e desempenho:** não há teste de carga. O teste de concorrência cobre correção sob paralelismo, não vazão. Entra na Fase 3.
 - **Segurança:** não há teste de intrusão. Um `azp` não falsificável só se prova com o Keycloak real (Fase 1).

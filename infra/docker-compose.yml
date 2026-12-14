@@ -122,6 +122,23 @@ services:
     volumes:
       - ./docs/resultados:/results
 
+  # CLI da Frente Dev (perfil opcional, sem chave: roda contra o Gateway do compose, com o Simulated por padrão).
+  # docker compose --profile dev-cli run --rm --build dev-cli review --diff HEAD --context <arquivo>
+  # docker compose --profile dev-cli run --rm dev-cli usage
+  dev-cli:
+    profiles: ["dev-cli"]
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.dev-cli
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      ORBITA_GATEWAY_URL: http://gateway:8080
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+
   # Análise estática (perfil opcional). Servidor em http://127.0.0.1:9100; ver "Comandos" no AGENTS.md.
   sonar-db:
     profiles: ["sonar"]
