@@ -55,7 +55,7 @@ Atende à história 1. O Gateway SHALL aceitar o mesmo token em `x-api-key` (`Ap
 - **THEN** o SDK lança a exceção de autenticação (`401`) com `error.code` legível
 
 ### Requirement: Modelos listados pelo SDK respeitam o Plano
-Atende à história 2. O `GET /v1/models` SHALL devolver uma lista que o SDK desserializa (`Models.List`), com `Id`, `DisplayName`, `CreatedAt` e o tipo de modelo preenchidos em cada item, contendo só os aliases do Plano do Usuário mais `orbita-auto`. Um Usuário de um Tenant SHALL NOT ver dado de outro Tenant.
+Atende à história 2. O `GET /v1/models` SHALL devolver uma lista que o SDK desserializa (`Models.List`), com `Id`, `DisplayName`, `CreatedAt` e `Type` (`model`) preenchidos em cada item, contendo só os aliases do Plano do Usuário mais `orbita-auto`. Um Usuário de um Tenant SHALL NOT ver dado de outro Tenant.
 
 #### Scenario: Plano básico
 - **WHEN** o SDK de Ana chama `Models.List`
@@ -66,9 +66,9 @@ Atende à história 2. O `GET /v1/models` SHALL devolver uma lista que o SDK des
 - **THEN** os `Id` são `orbita-auto`, `orbita-economico` e `orbita-premium`
 
 #### Scenario: Isolamento entre tenants
-- **GIVEN** o Plano de Ana (`vertice`) com um alias a mais configurado só nele
-- **WHEN** o SDK de Bruno (`acme`) chama `Models.List`
-- **THEN** a lista de Bruno não inclui o alias exclusivo do Plano de Ana, e a de Ana não inclui o de Bruno
+- **GIVEN** um Tenant temporário com Plano que permite só `orbita-premium` e Ana (`vertice`), cujo Plano permite só `orbita-economico`
+- **WHEN** o SDK de cada um chama `Models.List`
+- **THEN** a lista do Tenant temporário não inclui `orbita-economico`, a de Ana não inclui `orbita-premium`, e mudar o Plano de um Tenant no banco muda só a lista dele, sem novo token
 
 ### Requirement: Erros chegam ao SDK como exceção tipada com código estável
 Atende à história 3. Todo erro canônico do Gateway SHALL chegar ao SDK como a exceção tipada do seu status (`400`, `401`, `403`, `429`, `5xx`), com o corpo do erro legível: `error.type`, `error.code` e `request_id`. Os testes SHALL comparar `error.code`, nunca o texto da mensagem.
