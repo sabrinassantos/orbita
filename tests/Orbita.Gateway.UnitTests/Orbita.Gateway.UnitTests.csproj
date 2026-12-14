@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- TestIssuer e CanonicalError não são serializáveis: os casos rodam agrupados, sem prejuízo. -->
+    <NoWarn>$(NoWarn);xUnit1044</NoWarn>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

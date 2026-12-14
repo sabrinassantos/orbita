@@ -18,12 +18,14 @@ public class IsolationTests
     ];
 
     // Tudo o que identifica um Tenant: seu id, nomes de equipe e de usuário, ids de equipe e de Plano e o sub.
+    private static readonly string[] AnaModels = ["orbita-auto", "orbita-economico"];
+    private static readonly string[] BrunoModels = ["orbita-auto", "orbita-economico", "orbita-premium"];
     private static readonly string[] VerticeMarkers =
         ["vertice", "Vértice", "Engenharia", "Ana", TestIssuer.AnaSub, "11111111-0000-4000-8000"];
     private static readonly string[] AcmeMarkers =
         ["acme", "Acme", "Operações", "Bruno", TestIssuer.BrunoSub, "22222222-0000-4000-8000"];
 
-    public static IEnumerable<object[]> Cases() => Endpoints.Select(e => new object[] { e.Name });
+    public static TheoryData<string> Cases() => new(Endpoints.Select(e => e.Name));
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -68,7 +70,7 @@ public class IsolationTests
 
         var calls = Enumerable.Range(0, 40).Select(async i =>
         {
-            var (client, expected) = i % 2 == 0 ? (ana, new[] { "orbita-auto", "orbita-economico" }) : (bruno, new[] { "orbita-auto", "orbita-economico", "orbita-premium" });
+            var (client, expected) = i % 2 == 0 ? (ana, AnaModels) : (bruno, BrunoModels);
             var r = await client.GetModels();
             Assert.Equal(expected, r.ModelIds());
         });

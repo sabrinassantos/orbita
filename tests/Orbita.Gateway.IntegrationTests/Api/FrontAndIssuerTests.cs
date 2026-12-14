@@ -46,11 +46,7 @@ public class FrontAndIssuerTests
         Assert.Contains(factory.Logs.Lines, l => l.Contains($"frente={expected}") && l.Contains("code=ok"));
     }
 
-    public static IEnumerable<object[]> Issuers() =>
-    [
-        [TestIssuer.Orbita()],
-        [TestIssuer.Keycloak()],
-    ];
+    public static TheoryData<TestIssuer> Issuers() => new(TestIssuer.Orbita(), TestIssuer.Keycloak());
 
     /// <summary>A mesma suíte, com dois emissores de iss/aud/chave diferentes, sem mudar código: só configuração.</summary>
     [Theory]

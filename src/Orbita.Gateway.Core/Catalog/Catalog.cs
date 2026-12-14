@@ -64,25 +64,30 @@ public static class CatalogValidator
             if (string.IsNullOrWhiteSpace(alias)) { errors.Add("Há um modelo sem Alias no Catálogo."); continue; }
             if (!seen.Add(alias)) { errors.Add($"Alias '{alias}' duplicado no Catálogo."); continue; }
 
-            if (string.IsNullOrWhiteSpace(e.Provider) || !registeredProviders.Contains(e.Provider))
-                errors.Add($"Alias '{alias}' aponta para o provedor '{e.Provider}', que não tem adaptador registrado.");
-            if (string.IsNullOrWhiteSpace(e.UpstreamModel))
-                errors.Add($"Alias '{alias}' sem modelo no provedor (UpstreamModel).");
-            if (e.MaxInputTokens is null or <= 0)
-                errors.Add($"Alias '{alias}' sem MaxInputTokens válido.");
-            if (e.InputPricePerMTok is null || e.OutputPricePerMTok is null)
-                errors.Add($"Alias '{alias}' sem preço de entrada e de saída.");
-
-            if (e.PricePending)
-            {
-                if (isDevelopment) warnings.Add($"Alias '{alias}' com preço 'a preencher': o orçamento não bloqueia com preço zero.");
-                else errors.Add($"Alias '{alias}' com preço 'a preencher' fora de desenvolvimento.");
-            }
+            CheckEntry(e, alias, registeredProviders, isDevelopment, errors, warnings);
 
             models.Add(new ModelDefinition(alias, e.Provider ?? "", e.UpstreamModel ?? "",
                 e.InputPricePerMTok ?? 0, e.OutputPricePerMTok ?? 0, e.MaxInputTokens ?? 0, e.PriceDate, e.PricePending));
         }
 
         return new CatalogValidationResult(models, errors, warnings);
+    }
+
+    private static void CheckEntry(
+        CatalogEntryOptions e, string alias, IReadOnlyCollection<string> registeredProviders, bool isDevelopment,
+        List<string> errors, List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(e.Provider) || !registeredProviders.Contains(e.Provider))
+            errors.Add($"Alias '{alias}' aponta para o provedor '{e.Provider}', que não tem adaptador registrado.");
+        if (string.IsNullOrWhiteSpace(e.UpstreamModel))
+            errors.Add($"Alias '{alias}' sem modelo no provedor (UpstreamModel).");
+        if (e.MaxInputTokens is null or <= 0)
+            errors.Add($"Alias '{alias}' sem MaxInputTokens válido.");
+        if (e.InputPricePerMTok is null || e.OutputPricePerMTok is null)
+            errors.Add($"Alias '{alias}' sem preço de entrada e de saída.");
+
+        if (!e.PricePending) return;
+        if (isDevelopment) warnings.Add($"Alias '{alias}' com preço 'a preencher': o orçamento não bloqueia com preço zero.");
+        else errors.Add($"Alias '{alias}' com preço 'a preencher' fora de desenvolvimento.");
     }
 }

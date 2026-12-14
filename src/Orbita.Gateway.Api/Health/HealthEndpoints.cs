@@ -23,7 +23,7 @@ public static class HealthEndpoints
             }
             catch (Exception ex)
             {
-                loggers.CreateLogger("Orbita.Gateway.Health").LogWarning("ready indisponível: {ErrorType}", ex.GetType().Name);
+                loggers.CreateLogger("Orbita.Gateway.Health").LogWarning("ready indisponível: {ErrorType} sqlstate={SqlState}", ex.GetType().Name, (ex as PostgresException)?.SqlState ?? "n/a");
                 return Results.Json(new { status = "unavailable" }, statusCode: 503);
             }
         });

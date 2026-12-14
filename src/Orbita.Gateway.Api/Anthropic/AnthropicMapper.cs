@@ -15,47 +15,57 @@ public static class AnthropicMapper
             throw new CanonicalErrorException(CanonicalError.InvalidRequest("O corpo deve ser um objeto JSON."));
 
         var messages = new List<ChatMessage>();
-        var unsupported = false;
-
-        if (body.TryGetProperty("system", out var system) && system.ValueKind != JsonValueKind.Null)
-        {
-            var (text, bad) = ReadContent(system);
-            unsupported |= bad;
-            if (text.Length > 0) messages.Add(new ChatMessage(ChatRole.System, text));
-        }
-
-        if (body.TryGetProperty("messages", out var list))
-        {
-            if (list.ValueKind != JsonValueKind.Array)
-                throw new CanonicalErrorException(CanonicalError.InvalidRequest("O campo 'messages' deve ser uma lista."));
-            foreach (var m in list.EnumerateArray())
-            {
-                var role = m.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
-                if (role is not ("user" or "assistant"))
-                    throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'role' igual a 'user' ou 'assistant'."));
-                if (!m.TryGetProperty("content", out var content))
-                    throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'content'."));
-                var (text, bad) = ReadContent(content);
-                unsupported |= bad;
-                messages.Add(new ChatMessage(role == "user" ? ChatRole.User : ChatRole.Assistant, text));
-            }
-        }
-
-        var options = new ChatOptions();
-        if (body.TryGetProperty("max_tokens", out var max) && max.ValueKind == JsonValueKind.Number && max.TryGetInt32(out var mt))
-            options.MaxOutputTokens = mt;
-        if (body.TryGetProperty("temperature", out var temp) && temp.ValueKind == JsonValueKind.Number)
-            options.Temperature = (float)temp.GetDouble();
+        var unsupported = ReadSystem(body, messages);
+        unsupported |= ReadMessages(body, messages);
 
         return new MessageRequest
         {
             Model = body.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString() : null,
             Stream = body.TryGetProperty("stream", out var stream) && stream.ValueKind == JsonValueKind.True,
             Messages = messages,
-            Options = options,
+            Options = ReadOptions(body),
             HasUnsupportedContent = unsupported,
             HasTools = body.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array && tools.GetArrayLength() > 0,
         };
+    }
+
+    private static bool ReadSystem(JsonElement body, List<ChatMessage> messages)
+    {
+        if (!body.TryGetProperty("system", out var system) || system.ValueKind == JsonValueKind.Null) return false;
+        var (text, unsupported) = ReadContent(system);
+        if (text.Length > 0) messages.Add(new ChatMessage(ChatRole.System, text));
+        return unsupported;
+    }
+
+    private static bool ReadMessages(JsonElement body, List<ChatMessage> messages)
+    {
+        if (!body.TryGetProperty("messages", out var list)) return false;
+        if (list.ValueKind != JsonValueKind.Array)
+            throw new CanonicalErrorException(CanonicalError.InvalidRequest("O campo 'messages' deve ser uma lista."));
+
+        var unsupported = false;
+        foreach (var m in list.EnumerateArray())
+        {
+            var role = m.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+            if (role is not ("user" or "assistant"))
+                throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'role' igual a 'user' ou 'assistant'."));
+            if (!m.TryGetProperty("content", out var content))
+                throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'content'."));
+            var (text, bad) = ReadContent(content);
+            unsupported |= bad;
+            messages.Add(new ChatMessage(role == "user" ? ChatRole.User : ChatRole.Assistant, text));
+        }
+        return unsupported;
+    }
+
+    private static ChatOptions ReadOptions(JsonElement body)
+    {
+        var options = new ChatOptions();
+        if (body.TryGetProperty("max_tokens", out var max) && max.ValueKind == JsonValueKind.Number && max.TryGetInt32(out var mt))
+            options.MaxOutputTokens = mt;
+        if (body.TryGetProperty("temperature", out var temp) && temp.ValueKind == JsonValueKind.Number)
+            options.Temperature = (float)temp.GetDouble();
+        return options;
     }
 
     private static (string Text, bool Unsupported) ReadContent(JsonElement content)

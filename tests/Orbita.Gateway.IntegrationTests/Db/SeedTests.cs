@@ -4,6 +4,9 @@ namespace Orbita.Gateway.IntegrationTests.Db;
 
 public class SeedTests
 {
+    private static readonly string[] BasicAliases = ["orbita-economico"];
+    private static readonly string[] PremiumAliases = ["orbita-economico", "orbita-premium"];
+
     public const string AnaSub = "a0000000-0000-4000-8000-000000000001";
     public const string BrunoSub = "b0000000-0000-4000-8000-000000000002";
 
@@ -76,9 +79,9 @@ public class SeedTests
         await using var r = await cmd.ExecuteReaderAsync();
         Assert.True(await r.ReadAsync());
         Assert.Equal("basico", r.GetString(0));
-        Assert.Equal(new[] { "orbita-economico" }, r.GetFieldValue<string[]>(1));
+        Assert.Equal(BasicAliases, r.GetFieldValue<string[]>(1));
         Assert.True(r.GetDecimal(2) > 0);
         Assert.True(await r.ReadAsync());
-        Assert.Equal(new[] { "orbita-economico", "orbita-premium" }, r.GetFieldValue<string[]>(1));
+        Assert.Equal(PremiumAliases, r.GetFieldValue<string[]>(1));
     }
 }

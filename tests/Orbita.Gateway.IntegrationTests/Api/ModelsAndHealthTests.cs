@@ -63,6 +63,21 @@ public class ModelsAndHealthTests
     }
 
     [Fact]
+    public async Task Ready_logs_the_stable_sqlstate_but_never_the_password_or_connection_details()
+    {
+        // Senha errada: o Postgres responde 28P01. O aviso diz o código, sem expor a senha nem o endereço.
+        var wrong = new Npgsql.NpgsqlConnectionStringBuilder(TestDb.AppConnectionString) { Password = "senha-errada-de-teste" }.ConnectionString;
+        using var factory = new GatewayFactory(appConnectionString: wrong);
+
+        var response = await factory.CreateClient().GetAsync("/health/ready");
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var line = Assert.Single(factory.Logs.Lines, l => l.Contains("ready indisponível"));
+        Assert.Contains("PostgresException sqlstate=28P01", line);
+        Assert.DoesNotContain("senha-errada-de-teste", line);
+    }
+
+    [Fact]
     public async Task Environment_variable_overrides_the_configuration_file()
     {
         // O arquivo não mapeia 'claude-code' (Frente nula); a variável de ambiente vence e o mapeia para Dev.

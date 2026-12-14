@@ -19,6 +19,7 @@ internal static class RequestLog
 
     public static void Write(ILogger log, RequestContext context, string? requestedModel, CanonicalError? error)
     {
+        if (!log.IsEnabled(LogLevel.Information)) return;
         var args = new List<object?>
         {
             context.RequestId, context.Caller.TenantId, context.User?.Team.Id, context.Caller.Sub, context.Caller.Frente ?? "sem_frente",

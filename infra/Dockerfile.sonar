@@ -1,0 +1,11 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+# O scanner do .NET precisa de Java (etapa "end").
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends default-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH="$PATH:/root/.dotnet/tools"
+RUN dotnet tool install --global dotnet-sonarscanner
+WORKDIR /src
+COPY . .
+RUN sed -i 's/\r$//' infra/sonar/scan.sh && chmod +x infra/sonar/scan.sh
+ENTRYPOINT ["infra/sonar/scan.sh"]

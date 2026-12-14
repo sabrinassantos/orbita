@@ -15,7 +15,8 @@ public sealed class ResilientChatClient(IChatClient inner, ResilienceOptions opt
         IEnumerable<ChatMessage> messages, ChatOptions? chatOptions = null, CancellationToken cancellationToken = default)
     {
         var list = messages as IList<ChatMessage> ?? messages.ToList();
-        for (var attempt = 0; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
             try
             {
@@ -23,6 +24,7 @@ public sealed class ResilientChatClient(IChatClient inner, ResilienceOptions opt
             }
             catch (CanonicalErrorException ex) when (ex.Error.Retryable && attempt < options.MaxRetries)
             {
+                attempt++;
                 var wait = Backoff(ex.Error);
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, time, cancellationToken);
             }

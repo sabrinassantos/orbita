@@ -1,12 +1,14 @@
+# Padrões de desenvolvimento: sem .env, tudo sobe local (127.0.0.1) no adaptador Simulated, com senhas de dev.
+# Para outro ambiente, defina as variáveis no .env (ver .env.example).
 name: orbita
 
 services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orbita_dev_postgres}
       POSTGRES_DB: orbita
-      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
+      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:-orbita_dev_owner}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     healthcheck:
@@ -28,8 +30,8 @@ services:
     environment:
       FLYWAY_URL: jdbc:postgresql://postgres:5432/orbita
       FLYWAY_USER: orbita_owner
-      FLYWAY_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
-      FLYWAY_PLACEHOLDERS_ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+      FLYWAY_PASSWORD: ${ORBITA_OWNER_PASSWORD:-orbita_dev_owner}
+      FLYWAY_PLACEHOLDERS_ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:-orbita_dev_app}
       FLYWAY_LOCATIONS: ${ORBITA_MIGRATE_LOCATIONS:-filesystem:/flyway/sql/migrations,filesystem:/flyway/sql/seed}
     volumes:
       - ./db/migrations:/flyway/sql/migrations:ro
@@ -45,7 +47,7 @@ services:
     environment:
       # Desenvolvimento: habilita o /dev/token e aceita preço "a preencher" (com aviso).
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Orbita: Host=postgres;Port=5432;Database=orbita;Username=orbita_app;Password=${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env};GSS Encryption Mode=Disable
+      ConnectionStrings__Orbita: Host=postgres;Port=5432;Database=orbita;Username=orbita_app;Password=${ORBITA_APP_PASSWORD:-orbita_dev_app};GSS Encryption Mode=Disable
       Auth__DevSigning__PrivateKeyPath: /data/dev-keys/dev-signing.pem
       # Provedor real (opcional). Sem chave, o adaptador Anthropic nem é registrado e tudo opera no Simulated.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -61,6 +63,10 @@ services:
       # "true" = preço ainda não confirmado (com preço zero o orçamento nunca bloqueia). Ponha false ao preencher os preços reais.
       Orbita__Models__0__PricePending: ${ORBITA_PRICE_PENDING:-true}
       Orbita__Models__1__PricePending: ${ORBITA_PRICE_PENDING:-true}
+      # Telemetria por OTLP para o painel. O Gateway não depende dele: se cair, os Pedidos seguem e o lote é descartado.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_SERVICE_NAME: orbita-gateway
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
     volumes:
@@ -71,6 +77,15 @@ services:
       timeout: 5s
       retries: 20
 
+  # Painel de observabilidade do MVA (Aspire Dashboard). Só para desenvolvimento: anônimo, em memória, sem alertas e com todos os
+  # Tenants juntos. A interface fica só em 127.0.0.1; as portas OTLP (18889 gRPC, 18890 HTTP) NÃO são publicadas, o Gateway usa a rede do compose.
+  aspire-dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:17.0.1
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-18888}:18888"
+
   tests:
     profiles: ["tests"]
     build:
@@ -79,12 +94,74 @@ services:
     environment:
       ORBITA_TEST_DB_HOST: postgres
       ORBITA_TEST_DB_PORT: "5432"
-      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:?defina ORBITA_OWNER_PASSWORD no .env}
-      ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:?defina ORBITA_APP_PASSWORD no .env}
+      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:-orbita_dev_owner}
+      ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:-orbita_dev_app}
     depends_on:
       migrate:
         condition: service_completed_successfully
 
+  # Análise estática (perfil opcional). Servidor em http://127.0.0.1:9100; ver "Comandos" no AGENTS.md.
+  sonar-db:
+    profiles: ["sonar"]
+    image: postgres:17
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:-sonar_local}
+      POSTGRES_DB: sonar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U sonar -d sonar"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - sonardb:/var/lib/postgresql/data
+
+  sonarqube:
+    profiles: ["sonar"]
+    image: sonarqube:community
+    depends_on:
+      sonar-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:-sonar_local}
+      # Dispensa o vm.max_map_count do host (Docker Desktop e WSL2).
+      SONAR_SEARCH_JAVAADDITIONALOPTS: -Dnode.store.allow_mmap=false
+    ports:
+      - "127.0.0.1:${SONAR_PORT:-9100}:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "(curl -sf http://127.0.0.1:9000/api/system/status || wget -qO- http://127.0.0.1:9000/api/system/status) | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    volumes:
+      - sonardata:/opt/sonarqube/data
+      - sonarext:/opt/sonarqube/extensions
+
+  # Roda a suíte com cobertura e envia ao SonarQube. Sem SONAR_TOKEN no .env, gera um token com o admin padrão.
+  sonar-scan:
+    profiles: ["sonar"]
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.sonar
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      SONAR_TOKEN: ${SONAR_TOKEN:-}
+      ORBITA_TEST_DB_HOST: postgres
+      ORBITA_TEST_DB_PORT: "5432"
+      ORBITA_OWNER_PASSWORD: ${ORBITA_OWNER_PASSWORD:-orbita_dev_owner}
+      ORBITA_APP_PASSWORD: ${ORBITA_APP_PASSWORD:-orbita_dev_app}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      sonarqube:
+        condition: service_healthy
+
 volumes:
   pgdata:
   devkeys:
+  sonardb:
+  sonardata:
+  sonarext:

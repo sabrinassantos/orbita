@@ -119,7 +119,7 @@ public static class ServiceRegistration
             // O mesmo token vale em Authorization: Bearer e em x-api-key (SDK oficial da Anthropic).
             OnMessageReceived = ctx =>
             {
-                if (string.IsNullOrEmpty(ctx.Token) && !ctx.Request.Headers.Authorization.Any()
+                if (string.IsNullOrEmpty(ctx.Token) && ctx.Request.Headers.Authorization.Count == 0
                     && ctx.Request.Headers.TryGetValue("x-api-key", out var key) && !string.IsNullOrWhiteSpace(key))
                     ctx.Token = key.ToString();
                 return Task.CompletedTask;

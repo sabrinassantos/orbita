@@ -38,7 +38,9 @@ public static class BudgetPolicy
         var t = team with { Reserved = team.Reserved + amount };
 
         bool Exceeds(LimitUsage u) => u.Committed * 100m > u.Limit * options.BlockPercent;
-        var exceeded = Exceeds(t) ? BudgetLimit.TeamCap : Exceeds(q) ? BudgetLimit.Quota : (BudgetLimit?)null;
+        BudgetLimit? exceeded = null;
+        if (Exceeds(t)) exceeded = BudgetLimit.TeamCap;
+        else if (Exceeds(q)) exceeded = BudgetLimit.Quota;
         if (exceeded is not null && blocking) return new BudgetEvaluation(exceeded, null);
 
         var (limit, percent) = t.Percent >= q.Percent ? (BudgetLimit.TeamCap, t.Percent) : (BudgetLimit.Quota, q.Percent);

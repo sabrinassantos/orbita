@@ -11,7 +11,8 @@ internal sealed class FeatureFlagsStartupCheck(IConfiguration config, ILoggerFac
             throw new InvalidOperationException(
                 $"Feature flags inválidas na seção {FeatureFlagsValidator.Section}: " + string.Join(" | ", flags.Problems));
 
-        loggers.CreateLogger("Orbita.Gateway.Features").LogInformation("Feature flags: {Flags}", string.Join(", ", flags.Entries));
+        var log = loggers.CreateLogger("Orbita.Gateway.Features");
+        if (log.IsEnabled(LogLevel.Information)) log.LogInformation("Feature flags: {Flags}", string.Join(", ", flags.Entries));
         return Task.CompletedTask;
     }
 

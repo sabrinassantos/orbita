@@ -51,7 +51,7 @@ public class RlsTests
     public async Task Connection_without_tenant_sees_zero_rows()
     {
         await using var conn = await TestDb.OpenAsync(TestDb.AppConnectionString);
-        foreach (var table in new[] { "tenants" }.Concat(TenantTables))
+        foreach (var table in TenantTables.Prepend("tenants"))
             Assert.Equal(0, await TestDb.ScalarLongAsync(conn, $"SELECT count(*) FROM {table}"));
     }
 

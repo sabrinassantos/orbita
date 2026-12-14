@@ -34,8 +34,11 @@ public enum AuditFailurePolicy
 /// <summary>Função pura: status e política de falha a partir do desfecho do Pedido.</summary>
 public static class AuditOutcome
 {
-    public static string Status(CanonicalError? error) =>
-        error is null ? AuditStatus.Ok : IsProviderSide(error) ? AuditStatus.Failed : AuditStatus.Blocked;
+    public static string Status(CanonicalError? error)
+    {
+        if (error is null) return AuditStatus.Ok;
+        return IsProviderSide(error) ? AuditStatus.Failed : AuditStatus.Blocked;
+    }
 
     public static AuditFailurePolicy Policy(CanonicalError? error) =>
         error is null || IsProviderSide(error) ? AuditFailurePolicy.RetryThenOriginal : AuditFailurePolicy.FailClosed;

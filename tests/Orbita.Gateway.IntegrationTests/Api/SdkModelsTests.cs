@@ -5,6 +5,9 @@ namespace Orbita.Gateway.IntegrationTests.Api;
 
 public class SdkModelsTests
 {
+    private static readonly string[] BasicAliases = ["orbita-auto", "orbita-economico"];
+    private static readonly string[] PremiumAliases = ["orbita-auto", "orbita-economico", "orbita-premium"];
+
     private static async Task<string[]> AllowedAliases(GatewayFactory f, string token)
     {
         var page = await f.WithApiKey(token).Models.List();
@@ -16,7 +19,7 @@ public class SdkModelsTests
     {
         using var f = new GatewayFactory();
         var ids = await AllowedAliases(f, f.Issuer.Ana(SdkClients.SdkClientId));
-        Assert.Equal(new[] { "orbita-auto", "orbita-economico" }, ids.OrderBy(x => x));
+        Assert.Equal(BasicAliases, ids.OrderBy(x => x));
     }
 
     [Fact]
@@ -24,7 +27,7 @@ public class SdkModelsTests
     {
         using var f = new GatewayFactory();
         var ids = await AllowedAliases(f, f.Issuer.Bruno(SdkClients.SdkClientId));
-        Assert.Equal(new[] { "orbita-auto", "orbita-economico", "orbita-premium" }, ids.OrderBy(x => x));
+        Assert.Equal(PremiumAliases, ids.OrderBy(x => x));
     }
 
     [Fact]

@@ -13,16 +13,16 @@ public sealed class OrbitaDbContext(DbContextOptions<OrbitaDbContext> options) :
     public DbSet<TeamEntity> Teams => Set<TeamEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
 
-    protected override void OnModelCreating(ModelBuilder b)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        b.Entity<TenantEntity>(e =>
+        modelBuilder.Entity<TenantEntity>(e =>
         {
             e.ToTable("tenants");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.Name).HasColumnName("name");
         });
-        b.Entity<PlanEntity>(e =>
+        modelBuilder.Entity<PlanEntity>(e =>
         {
             e.ToTable("plans");
             e.HasKey(x => new { x.TenantId, x.Id });
@@ -33,7 +33,7 @@ public sealed class OrbitaDbContext(DbContextOptions<OrbitaDbContext> options) :
             e.Property(x => x.MonthlyQuotaUsd).HasColumnName("monthly_quota_usd");
             e.Property(x => x.AllowedAliases).HasColumnName("allowed_aliases");
         });
-        b.Entity<TeamEntity>(e =>
+        modelBuilder.Entity<TeamEntity>(e =>
         {
             e.ToTable("teams");
             e.HasKey(x => new { x.TenantId, x.Id });
@@ -42,7 +42,7 @@ public sealed class OrbitaDbContext(DbContextOptions<OrbitaDbContext> options) :
             e.Property(x => x.Name).HasColumnName("name");
             e.Property(x => x.MonthlyCapUsd).HasColumnName("monthly_cap_usd");
         });
-        b.Entity<UserEntity>(e =>
+        modelBuilder.Entity<UserEntity>(e =>
         {
             e.ToTable("users");
             e.HasKey(x => x.Sub);

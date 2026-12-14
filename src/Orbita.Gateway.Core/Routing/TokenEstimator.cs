@@ -11,7 +11,7 @@ public static class TokenEstimator
 {
     public static int Estimate(IEnumerable<ChatMessage> messages, int charsPerToken)
     {
-        if (charsPerToken < 1) throw new ArgumentOutOfRangeException(nameof(charsPerToken));
+        ArgumentOutOfRangeException.ThrowIfLessThan(charsPerToken, 1);
         long chars = 0;
         foreach (var m in messages) chars += m.Text?.Length ?? 0;
         return (int)Math.Min(int.MaxValue, (chars + charsPerToken - 1) / charsPerToken);

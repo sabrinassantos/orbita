@@ -7,6 +7,7 @@ using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Masking;
 using Orbita.Gateway.Core.Providers;
 using Orbita.Gateway.Core.Routing;
+using Orbita.Gateway.Core.Telemetry;
 using Orbita.Gateway.Core.Tenancy;
 
 namespace Orbita.Gateway.Core.Pipeline;
@@ -97,6 +98,7 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
     public async Task<CanonicalError?> RunAsync(RequestContext context, CancellationToken cancellationToken = default)
     {
         context.ReceivedAt ??= time.GetUtcNow();
+        using var activity = OrbitaTelemetry.StartRequest();
         CanonicalError? error = null;
         Exception? thrown = null;
         try
@@ -119,6 +121,7 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
         }
 
         var final = await closer.CloseAsync(context, error);
+        OrbitaTelemetry.RecordRequest(context, final, time.GetUtcNow() - context.ReceivedAt.Value, activity);
         if (thrown is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(thrown).Throw();
         return final;
     }
@@ -127,7 +130,10 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
     public async Task<CanonicalError> CloseFailedAsync(RequestContext context, CanonicalError error)
     {
         context.ReceivedAt ??= time.GetUtcNow();
-        return (await closer.CloseAsync(context, error))!;
+        using var activity = OrbitaTelemetry.StartRequest();
+        var final = (await closer.CloseAsync(context, error))!;
+        OrbitaTelemetry.RecordRequest(context, final, time.GetUtcNow() - context.ReceivedAt.Value, activity);
+        return final;
     }
 }
 
@@ -152,12 +158,12 @@ public sealed class ValidateRequestStep : IPipelineStep
     public Task<CanonicalError?> ExecuteAsync(RequestContext context, CancellationToken cancellationToken)
     {
         var r = context.Request;
-        CanonicalError? error =
-            string.IsNullOrWhiteSpace(r.Model) ? CanonicalError.InvalidRequest("O campo 'model' é obrigatório.") :
-            r.Messages.Count == 0 ? CanonicalError.InvalidRequest("O campo 'messages' é obrigatório.") :
-            r.Options.MaxOutputTokens is null or <= 0 ? CanonicalError.InvalidRequest("O campo 'max_tokens' é obrigatório e deve ser positivo.") :
-            r.HasUnsupportedContent ? CanonicalError.UnsupportedContent() : null;
-        return Task.FromResult(error);
+        if (string.IsNullOrWhiteSpace(r.Model)) return Invalid("O campo 'model' é obrigatório.");
+        if (r.Messages.Count == 0) return Invalid("O campo 'messages' é obrigatório.");
+        if (r.Options.MaxOutputTokens is null or <= 0) return Invalid("O campo 'max_tokens' é obrigatório e deve ser positivo.");
+        return Task.FromResult(r.HasUnsupportedContent ? CanonicalError.UnsupportedContent() : (CanonicalError?)null);
+
+        static Task<CanonicalError?> Invalid(string message) => Task.FromResult<CanonicalError?>(CanonicalError.InvalidRequest(message));
     }
 }
 
@@ -171,6 +177,7 @@ public sealed class ProviderCallStep(IChatClientFactory clients, ResilienceOptio
         options.ModelId = model.UpstreamModel;
 
         ChatResponse response;
+        using var span = OrbitaTelemetry.StartProviderCall(model.Provider, model.UpstreamModel);
         try
         {
             var client = new ResilientChatClient(clients.Get(model.Provider), resilience, time);

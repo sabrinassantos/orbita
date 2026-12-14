@@ -6,6 +6,9 @@ RUN dotnet publish src/Orbita.Gateway.Api/Orbita.Gateway.Api.csproj -c Release -
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out .
+# Pasta das chaves de desenvolvimento com dono não-root: o volume nomeado herda esse dono na primeira criação.
+RUN mkdir -p /data/dev-keys && chown $APP_UID /data/dev-keys
+USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Orbita.Gateway.Api.dll"]

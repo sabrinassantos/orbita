@@ -19,21 +19,23 @@ public class AuthTests
         return $"{B64("{\"alg\":\"none\",\"typ\":\"JWT\"}")}.{B64($"{{\"sub\":\"{sub}\",\"tenant_id\":\"vertice\",\"iss\":\"orbita-dev\",\"aud\":\"orbita-gateway\",\"exp\":{exp}}}")}.";
     }
 
-    public static IEnumerable<object[]> InvalidTokens()
+    public static TheoryData<string, TestIssuer, string> InvalidTokens()
     {
+        var data = new TheoryData<string, TestIssuer, string>();
         var issuer = TestIssuer.Orbita();
         var other = TestIssuer.Orbita(); // outra chave RSA, mesmo iss/aud
         var hmac = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(64));
         var now = DateTime.UtcNow;
 
-        yield return ["expirado", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", expires: now.AddMinutes(-10), notBefore: now.AddHours(-1))];
-        yield return ["nbf futuro", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", notBefore: now.AddMinutes(10), expires: now.AddHours(1))];
-        yield return ["iss errado", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", issuer: "outro-emissor")];
-        yield return ["aud errada", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", audience: "outra-audiencia")];
-        yield return ["chave errada", issuer, other.Token(TestIssuer.AnaSub, "vertice")];
-        yield return ["HS256", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", algorithm: SecurityAlgorithms.HmacSha256, signWith: hmac)];
-        yield return ["alg none", issuer, Unsigned()];
-        yield return ["lixo", issuer, "isto-nao-e-um-jwt"];
+        data.Add("expirado", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", expires: now.AddMinutes(-10), notBefore: now.AddHours(-1)));
+        data.Add("nbf futuro", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", notBefore: now.AddMinutes(10), expires: now.AddHours(1)));
+        data.Add("iss errado", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", issuer: "outro-emissor"));
+        data.Add("aud errada", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", audience: "outra-audiencia"));
+        data.Add("chave errada", issuer, other.Token(TestIssuer.AnaSub, "vertice"));
+        data.Add("HS256", issuer, issuer.Token(TestIssuer.AnaSub, "vertice", algorithm: SecurityAlgorithms.HmacSha256, signWith: hmac));
+        data.Add("alg none", issuer, Unsigned());
+        data.Add("lixo", issuer, "isto-nao-e-um-jwt");
+        return data;
     }
 
     [Theory]

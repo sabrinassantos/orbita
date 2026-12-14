@@ -5,6 +5,7 @@ using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
 using Orbita.Gateway.Core.Routing;
+using Orbita.Gateway.Core.Telemetry;
 using Orbita.Gateway.Core.Tenancy;
 using Microsoft.Extensions.Options;
 
@@ -28,6 +29,9 @@ public static class AnthropicEndpoints
 
         var caller = CallerAccessor.FromClaims(http.User, auth.Value);
         if (caller is null) return Fail(http, CanonicalError.Unauthenticated());
+
+        // O header é do cliente: só um inteiro maior que 0 conta, e nunca muda o resultado do Pedido.
+        if (OrbitaTelemetry.IsRetry(http.Request.Headers["x-stainless-retry-count"].ToString())) OrbitaTelemetry.RecordClientRetry(caller.Frente);
 
         MessageRequest request;
         CanonicalError? parseError = null;

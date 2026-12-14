@@ -15,6 +15,7 @@ public class CoreDependencyTests
         "Microsoft.EntityFrameworkCore",
         "Npgsql",
         "Microsoft.FeatureManagement",
+        "OpenTelemetry",
         "Orbita.Providers",
         "Orbita.Gateway.Data",
         "Orbita.Gateway.Api",

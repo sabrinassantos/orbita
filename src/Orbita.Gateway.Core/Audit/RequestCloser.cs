@@ -1,6 +1,7 @@
 using Orbita.Gateway.Core.Budget;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
+using Orbita.Gateway.Core.Telemetry;
 
 namespace Orbita.Gateway.Core.Audit;
 
@@ -15,6 +16,8 @@ public sealed class RequestCloser(IBudgetLedger ledger, TimeProvider time, Audit
     /// <summary>Devolve o erro a responder: o original, ou <c>audit_unavailable</c> no Pedido bloqueado cuja linha não gravou.</summary>
     public async Task<CanonicalError?> CloseAsync(RequestContext context, CanonicalError? error)
     {
+        using var span = OrbitaTelemetry.StartClose();
+        span?.SetTag("orbita.outcome", CloseOutcome(context, error));
         var record = context.ToAuditRecord(error, time.GetUtcNow());
         var attempts = AuditOutcome.Policy(error) == AuditFailurePolicy.FailClosed ? 1 : 2;
         Exception? failure = null;
@@ -38,6 +41,12 @@ public sealed class RequestCloser(IBudgetLedger ledger, TimeProvider time, Audit
         if (attempts == 1) return CanonicalError.AuditUnavailable();
         contingency.Report(record, failure!);
         return error;
+    }
+
+    private static string CloseOutcome(RequestContext context, CanonicalError? error)
+    {
+        if (context.Reservation is null) return "audit_only";
+        return error is null && context.Cost is not null ? "settle" : "release";
     }
 
     private Task WriteAsync(RequestContext context, CanonicalError? error, AuditRecord record)
