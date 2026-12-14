@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Órbita Office: resumir um documento</title>
+  <link rel="stylesheet" href="office.css">
+</head>
+<body>
+  <header>
+    <h1>Órbita Office</h1>
+    <p class="sub">Resuma uma ata ou um documento. CPF e e-mail são mascarados pelo Gateway antes de chegar ao modelo.</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="user-h" class="card">
+      <h2 id="user-h">Usuário de teste</h2>
+      <label for="user">Quem está usando</label>
+      <select id="user">
+        <option value="ana">Ana (Vértice, Plano básico)</option>
+        <option value="bruno">Bruno (Acme, Plano premium)</option>
+      </select>
+    </section>
+
+    <section aria-labelledby="meter-h" class="card" id="meter-card">
+      <h2 id="meter-h">Consumo do mês</h2>
+      <div id="meter" aria-live="polite">Carregando…</div>
+    </section>
+
+    <section aria-labelledby="input-h" class="card">
+      <h2 id="input-h">Texto</h2>
+      <label for="file">Anexar arquivo (.txt, .md ou .csv, até 200 KB)</label>
+      <input id="file" type="file" accept=".txt,.md,.csv">
+      <label for="text">Ou cole o texto aqui</label>
+      <textarea id="text" rows="12"></textarea>
+      <div class="row">
+        <button id="summarize" type="button" disabled>Resumir</button>
+        <span id="size" class="muted"></span>
+      </div>
+      <div id="error" role="alert"></div>
+    </section>
+
+    <section aria-labelledby="out-h" class="card">
+      <h2 id="out-h">Resumo</h2>
+      <div id="notices" aria-live="polite"></div>
+      <pre id="summary" aria-live="polite"></pre>
+      <p id="info" class="muted"></p>
+    </section>
+  </main>
+
+  <script type="module" src="office.js"></script>
+</body>
+</html>

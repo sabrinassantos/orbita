@@ -51,16 +51,17 @@ services:
       Auth__DevSigning__PrivateKeyPath: /data/dev-keys/dev-signing.pem
       # Provedor real (opcional). Sem chave, o adaptador Anthropic nem é registrado e tudo opera no Simulated.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Catálogo: por padrão os dois aliases ficam no Simulated. Para usar a Anthropic, preencha no .env (ver .env.example).
+      # Catálogo: por padrão os dois aliases ficam no Simulated, com preços FICTÍCIOS (USD por milhão de tokens) só para o medidor andar na demonstração.
+      # Não são preços de provedor. Para usar a Anthropic, preencha no .env o provedor e os preços reais (ver .env.example).
       Orbita__Models__0__Provider: ${ORBITA_ECONOMICO_PROVIDER:-simulated}
       Orbita__Models__0__UpstreamModel: ${ORBITA_ECONOMICO_MODEL:-simulated-economico}
-      Orbita__Models__0__InputPricePerMTok: ${ORBITA_ECONOMICO_INPUT_PRICE:-0.0}
-      Orbita__Models__0__OutputPricePerMTok: ${ORBITA_ECONOMICO_OUTPUT_PRICE:-0.0}
+      Orbita__Models__0__InputPricePerMTok: ${ORBITA_ECONOMICO_INPUT_PRICE:-100.0}
+      Orbita__Models__0__OutputPricePerMTok: ${ORBITA_ECONOMICO_OUTPUT_PRICE:-500.0}
       Orbita__Models__1__Provider: ${ORBITA_PREMIUM_PROVIDER:-simulated}
       Orbita__Models__1__UpstreamModel: ${ORBITA_PREMIUM_MODEL:-simulated-premium}
-      Orbita__Models__1__InputPricePerMTok: ${ORBITA_PREMIUM_INPUT_PRICE:-0.0}
-      Orbita__Models__1__OutputPricePerMTok: ${ORBITA_PREMIUM_OUTPUT_PRICE:-0.0}
-      # "true" = preço ainda não confirmado (com preço zero o orçamento nunca bloqueia). Ponha false ao preencher os preços reais.
+      Orbita__Models__1__InputPricePerMTok: ${ORBITA_PREMIUM_INPUT_PRICE:-300.0}
+      Orbita__Models__1__OutputPricePerMTok: ${ORBITA_PREMIUM_OUTPUT_PRICE:-1500.0}
+      # "true" = preço ainda não confirmado (o padrão fictício acima fica marcado assim, com aviso no log). Ponha false ao preencher os preços reais.
       Orbita__Models__0__PricePending: ${ORBITA_PRICE_PENDING:-true}
       Orbita__Models__1__PricePending: ${ORBITA_PRICE_PENDING:-true}
       # Telemetria por OTLP para o painel. O Gateway não depende dele: se cair, os Pedidos seguem e o lote é descartado.

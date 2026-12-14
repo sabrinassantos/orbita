@@ -18,6 +18,7 @@ builder.Services.AddAnthropicProvider(
 var app = builder.Build();
 
 app.UseMiddleware<RequestIdMiddleware>();
+app.UseOfficePage();
 app.UseAuthentication();
 app.UseAuthorization();
 

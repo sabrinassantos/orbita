@@ -60,6 +60,7 @@ O `.env` é opcional: sem ele, o compose usa senhas de desenvolvimento (só em `
 
 - Subir tudo (Postgres, migrations com seed e Gateway em `http://127.0.0.1:8080`): `docker compose up --build`
 - Painel de observabilidade (Aspire Dashboard, anônimo, só em `127.0.0.1`): `http://127.0.0.1:18888` (mude com `DASHBOARD_PORT` no `.env`). Mostra métricas de custo, tokens e latência por Tenant, Equipe e Frente, traces e logs do Gateway. Em memória: reiniciar apaga. Sem `OTEL_EXPORTER_OTLP_ENDPOINT`, o Gateway não exporta nada.
+- Página do Office (Gateway no ar, sem chave): `http://127.0.0.1:8080/office/`. A fonte é `web/office/`; o projeto `Orbita.Gateway.Api` a copia para `office/` na saída e a serve em `/office/`. Depois de mudar a página, rode `docker compose up -d --build gateway`.
 - Token de teste (só em Development): `POST /dev/token` com `{"sub","tenant_id","client_id"}`. Usuários do seed: Ana (`a0000000-0000-4000-8000-000000000001`, tenant `vertice`, Plano básico) e Bruno (`b0000000-0000-4000-8000-000000000002`, tenant `acme`, Plano premium).
 - Todos os testes, só com Docker: `docker compose --profile tests run --rm --build tests`
 - Testes fora do Docker: `docker compose up -d postgres migrate`, depois `dotnet test Orbita.sln` (o Postgres do compose escuta em `127.0.0.1:5433`)

@@ -41,13 +41,6 @@ public class DevCliTests : IDisposable
     private static Task<Run> Review(GatewayFactory f, string diff, Dictionary<string, string?>? env = null, params string[] more) =>
         RunCli(f, new StubGit(diff), env, ["review", "--diff", "HEAD~1", .. more]);
 
-    private static async Task<string> DevToken(GatewayFactory f, string sub, string tenant)
-    {
-        using var http = f.CreateClient();
-        using var r = await http.PostAsJsonAsync("/dev/token", new { sub, tenant_id = tenant, client_id = "orbita-dev" });
-        return JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("access_token").GetString()!;
-    }
-
     private string TempAgent(string model)
     {
         var dir = Path.Combine(Path.GetTempPath(), "orbita-cli-it-" + Guid.NewGuid().ToString("N"));
@@ -152,7 +145,7 @@ public class DevCliTests : IDisposable
         // mudam a qualquer pedido de outro teste que use a Ana em paralelo (a igualdade do JSON inteiro é do teste unitário).
         using var http = f.CreateClient();
         using var req = new HttpRequestMessage(HttpMethod.Get, "/v1/usage");
-        req.Headers.Authorization = new("Bearer", await DevToken(f, AnaSub, "vertice"));
+        req.Headers.Authorization = new("Bearer", await f.DevTokenAsync(AnaSub, "vertice", "orbita-dev"));
         using var direct = await http.SendAsync(req);
         using var d = JsonDocument.Parse(await direct.Content.ReadAsStringAsync());
         Assert.Equal(d.RootElement.GetProperty("period").ToString(), a.RootElement.GetProperty("period").ToString());
@@ -165,7 +158,7 @@ public class DevCliTests : IDisposable
     {
         await using var t = await TempTenant.CreateAsync(teamCap: 100, quota: 50);
         using var f = Factory(BudgetConfig.OneUsdPerOutputToken().ToDictionary(kv => kv.Key, kv => (string?)(kv.Key.EndsWith("OutputPricePerMTok") ? "100" : kv.Value)));
-        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await DevToken(f, t.Sub(), t.Id) };
+        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await f.DevTokenAsync(t.Sub(), t.Id, "orbita-dev") };
 
         var before = JsonDocument.Parse((await RunCli(f, new StubGit(""), env, "usage", "--json")).Out).RootElement.GetProperty("quota").GetProperty("spent_usd").GetDecimal();
         var review = await Review(f, "+x\n", env);
@@ -182,7 +175,7 @@ public class DevCliTests : IDisposable
     public async Task An_unprovisioned_user_is_refused_before_the_provider_is_called()
     {
         using var f = Factory();
-        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await DevToken(f, Guid.NewGuid().ToString(), "vertice") };
+        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await f.DevTokenAsync(Guid.NewGuid().ToString(), "vertice", "orbita-dev") };
         var calls = f.Simulated.Calls;
 
         var run = await Review(f, "+x\n", env);
@@ -197,7 +190,7 @@ public class DevCliTests : IDisposable
     {
         await using var t = await TempTenant.CreateAsync(teamCap: 100, quota: 50);
         using var f = Factory(new() { ["Orbita:Limits:RequestsPerWindow"] = "1" });
-        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await DevToken(f, t.Sub(), t.Id) };
+        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await f.DevTokenAsync(t.Sub(), t.Id, "orbita-dev") };
 
         var first = await Review(f, "+x\n", env);
         var second = await Review(f, "+x\n", env);
@@ -213,7 +206,7 @@ public class DevCliTests : IDisposable
     {
         await using var t = await TempTenant.CreateAsync(teamCap: 1, quota: 1);
         using var f = Factory(BudgetConfig.OneUsdPerOutputToken()); // 1 USD por token de saída: a Reserva (max_tokens do agente) passa de 1 USD
-        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await DevToken(f, t.Sub(), t.Id) };
+        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await f.DevTokenAsync(t.Sub(), t.Id, "orbita-dev") };
         var calls = f.Simulated.Calls;
 
         var run = await Review(f, "+x\n", env);

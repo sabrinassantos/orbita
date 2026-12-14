@@ -21,8 +21,8 @@ A Órbita é uma plataforma de IA com três Frentes (Office, Dev e Gateway) que 
 
 | Frente | O que é só dela |
 |---|---|
-| Office | Página estática (`web/office/`): anexo de `.txt`, `.md` e `.csv` até 200 KB, seletor de usuário de teste, medidor de consumo |
-| Dev | CLI .NET (`agents/`): `orbita review`, contexto de arquivos do repositório, Agente definido por um arquivo de instruções e alias de modelo |
+| Office | Página estática (`web/office/`), servida pelo Gateway em `/office/` (mesmo origin, sem CORS): anexo de `.txt`, `.md` e `.csv` até 200 KB, seletor de usuário de teste, medidor de consumo |
+| Dev | CLI .NET (`agents/`, executável `orbita`, SDK oficial da Anthropic, sem streaming): `orbita review` (diff do Git e arquivos de contexto de texto) e `orbita usage` (medidor de Cota e Teto da equipe), com o Agente definido por um arquivo de instruções e alias de modelo |
 | Gateway | É a própria plataforma comum. Quem chama o Gateway direto (SDK, Claude Code) fica sem Frente |
 
 A Frente é identificada pelo claim `azp` do token (`orbita-office`, `orbita-dev`) e vai para a auditoria e as métricas. Um `azp` desconhecido é aceito, com `frente = null` e o rótulo `sem_frente`.
@@ -62,6 +62,7 @@ Os números são hipóteses; o piloto calibra.
 Entrega parcial documentada, como o desafio permite.
 
 - **Streaming e tool use:** `stream: true` recebe `400 streaming_not_supported`. O `tools` serve só de sinal da Rota e não é encaminhado ao Provedor. A demonstração do Dev é a CLI `orbita review`; a do Office é a tela estática.
+- **CLI Dev:** não conhece o `MaxInputTokens` (é do Catálogo e não é exposto): um diff grande recebe `400 context_too_large` do Gateway, traduzido em mensagem. Não repete pedidos sozinha, porque sem idempotência cada repetição seria outro gasto. Sem pastas, `.gitignore` nem estimativa de tokens antes de enviar. Usuários de teste (`ana`, `bruno`) e `/dev/token` só em desenvolvimento; `ORBITA_TOKEN` é o caminho para o Keycloak.
 - **Frente falsificável:** o `/dev/token` aceita qualquer `client_id`. A garantia de que o `azp` não é falsificável vale com o Keycloak.
 - **Papel no token:** `role` (`member`, `tenant_admin`) vai no token, então revogar um admin só vale quando o token expira (até 8 horas no emissor de dev).
 - **Auditoria:** imutável para a aplicação, não à prova de adulteração por quem administra o banco. Falha ao gravar a auditoria: o pedido bloqueado falha com `503 audit_unavailable` (falha fechada); o pedido que já chamou o Provedor tem uma segunda tentativa e, se persistir, devolve a resposta (ou o erro original do Provedor), a Reserva vence sozinha, o registro de contingência vai para o log (só metadados) e o custo desse pedido fica sem registro na trilha.
@@ -99,5 +100,5 @@ Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento
 - **Streaming:** o MVA recusa `stream: true`, então não há teste de fidelidade de streaming com tools.
 - **Carga e desempenho:** não há teste de carga. O teste de concorrência cobre correção sob paralelismo, não vazão. Entra na Fase 3.
 - **Segurança:** não há teste de intrusão. Um `azp` não falsificável só se prova com o Keycloak real (Fase 1).
-- **Apresentação:** os protótipos Office e Dev ainda não têm teste automatizado (changes `proto-office-web` e `proto-dev-cli`).
+- **Apresentação:** a CLI Dev tem testes de unidade e de integração. A página do Office tem testes do que o Gateway serve (arquivos, tipos, ausência de recurso externo e de armazenamento no navegador) e do fluxo de chamadas que ela faz (token `orbita-office`, resumo com PII restaurada, medidor), mas o JavaScript do navegador (DOM e validação do anexo) só tem roteiro manual: a imagem de testes não tem Node nem navegador (Fase 1).
 - **Provedor real:** os testes usam o Simulated. O adaptador Anthropic tem teste de unidade, e a chamada real só roda com chave, nos evals.

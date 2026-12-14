@@ -16,6 +16,11 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- A página do Office tem uma fonte só, em web/office/; a Api a leva para a saída (build e publish) em office/. -->
+    <Content Include="..\..\web\office\**\*" Link="office\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
