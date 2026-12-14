@@ -50,3 +50,10 @@ Thumbs.db
 # Chave de dev do /dev/token
 .dev-keys/
 *.pem
+
+# Archify (candidatos e recibos de verificação; os HTML em docs/ são versionados)
+.archify/
+docs/**/*.browser-check.json
+docs/**/*.delivery.json
+docs/**/*.finalize.json
+docs/**/*.finalize-summary.json
