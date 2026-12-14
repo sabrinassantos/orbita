@@ -243,6 +243,21 @@ public sealed class OrbitaTelemetryTests : IDisposable
     }
 
     [Theory]
+    [InlineData("orbita-economico", "orbita-economico")]
+    [InlineData(null, "desconhecido")]
+    public async Task The_requested_alias_in_the_span_is_the_recognized_one_never_the_raw_model_text(string? recognized, string expected)
+    {
+        var id = "req_alias_" + _tenant;
+        var context = new RequestContext(id, new Caller(_tenant, "ana", "Office"), new MessageRequest { Model = "texto livre com CPF 000.000.000-00" }) { RequestedAlias = recognized };
+
+        await TestPipelines.Create([new Outcome(null, false)], new UnusedLedger()).RunAsync(context);
+
+        var span = Assert.Single(Spans("orbita.request", id));
+        Assert.Equal(expected, span.GetTagItem("orbita.alias_requested"));
+        Assert.DoesNotContain(span.TagObjects, t => t.Value?.ToString()?.Contains("CPF") == true);
+    }
+
+    [Theory]
     [InlineData("2", true)]
     [InlineData("1", true)]
     [InlineData("0", false)]
@@ -250,22 +265,26 @@ public sealed class OrbitaTelemetryTests : IDisposable
     [InlineData("abc", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
+    [InlineData(" 2", false)]
+    [InlineData("+2", false)]
     [InlineData("99999999999999999999", false)]
-    public void Only_an_integer_above_zero_counts_as_a_client_retry(string? header, bool expected) =>
-        Assert.Equal(expected, OrbitaTelemetry.IsRetry(header));
-
-    [Fact]
-    public void Client_retries_carry_only_the_front()
+    public void Only_an_integer_above_zero_counts_as_a_client_retry(string? header, bool expected)
     {
         var front = "F" + Guid.NewGuid().ToString("N");
-        OrbitaTelemetry.RecordClientRetry(front);
-        OrbitaTelemetry.RecordClientRetry(null);
+        OrbitaTelemetry.RecordClientRetry(header, front);
 
         Sample[] mine;
-        lock (_lock) mine = _samples.Where(s => s.Instrument == "orbita.gateway.client_retries").ToArray();
-        var s = Assert.Single(mine, x => (string?)x.Tags["frente"] == front);
-        Assert.Equal(["frente"], s.Tags.Keys.ToArray());
-        Assert.Contains(mine, x => (string?)x.Tags["frente"] == "sem_frente");
+        lock (_lock) mine = _samples.Where(s => s.Instrument == "orbita.gateway.client_retries" && (string?)s.Tags["frente"] == front).ToArray();
+        Assert.Equal(expected ? 1 : 0, mine.Length);
+        if (expected) Assert.Equal(["frente"], mine[0].Tags.Keys.ToArray());
+    }
+
+    [Fact]
+    public void A_retry_without_front_is_counted_as_sem_frente()
+    {
+        OrbitaTelemetry.RecordClientRetry("1", null);
+
+        lock (_lock) Assert.Contains(_samples, s => s.Instrument == "orbita.gateway.client_retries" && (string?)s.Tags["frente"] == "sem_frente");
     }
 
     [Fact]

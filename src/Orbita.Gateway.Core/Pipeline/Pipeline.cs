@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Budget;
@@ -35,6 +36,12 @@ public sealed class RequestContext(string requestId, Caller caller, MessageReque
     public MessageRequest Request { get; } = request;
 
     public UserInfo? User { get; set; }
+    /// <summary>
+    /// O alias pedido, só depois de reconhecido (<c>orbita-auto</c> ou um alias do Catálogo). O campo <c>model</c> do cliente é texto livre:
+    /// telemetria e log usam este valor, nunca o texto cru, para que um <c>model</c> com conteúdo não vaze (ver <see cref="TelemetryLabels.UnknownAlias"/>).
+    /// </summary>
+    public string? RequestedAlias { get; set; }
+
     public ModelDefinition? Model { get; set; }
     public RouteDecision? Route { get; set; }
     public int? EstimatedInputTokens { get; set; }
@@ -98,7 +105,7 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
     public async Task<CanonicalError?> RunAsync(RequestContext context, CancellationToken cancellationToken = default)
     {
         context.ReceivedAt ??= time.GetUtcNow();
-        using var activity = OrbitaTelemetry.StartRequest();
+        using var activity = OrbitaTelemetry.Source.StartActivity(TelemetrySpans.Request, ActivityKind.Internal);
         CanonicalError? error = null;
         Exception? thrown = null;
         try
@@ -120,8 +127,7 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
             thrown = ex;
         }
 
-        var final = await closer.CloseAsync(context, error);
-        OrbitaTelemetry.RecordRequest(context, final, time.GetUtcNow() - context.ReceivedAt.Value, activity);
+        var final = await FinishAsync(context, error, activity);
         if (thrown is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(thrown).Throw();
         return final;
     }
@@ -130,9 +136,15 @@ public sealed class MessagePipeline(IEnumerable<IPipelineStep> steps, RequestClo
     public async Task<CanonicalError> CloseFailedAsync(RequestContext context, CanonicalError error)
     {
         context.ReceivedAt ??= time.GetUtcNow();
-        using var activity = OrbitaTelemetry.StartRequest();
-        var final = (await closer.CloseAsync(context, error))!;
-        OrbitaTelemetry.RecordRequest(context, final, time.GetUtcNow() - context.ReceivedAt.Value, activity);
+        using var activity = OrbitaTelemetry.Source.StartActivity(TelemetrySpans.Request, ActivityKind.Internal);
+        return (await FinishAsync(context, error, activity))!;
+    }
+
+    /// <summary>Fecha o Pedido e só então grava a telemetria, com o desfecho final (o fechamento pode trocar o erro por <c>audit_unavailable</c>).</summary>
+    private async Task<CanonicalError?> FinishAsync(RequestContext context, CanonicalError? error, Activity? activity)
+    {
+        var final = await closer.CloseAsync(context, error);
+        OrbitaTelemetry.RecordRequest(context, final, time.GetUtcNow() - context.ReceivedAt!.Value, activity);
         return final;
     }
 }

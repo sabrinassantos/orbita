@@ -7,7 +7,7 @@ Define a telemetria do Gateway: as métricas de custo, tokens, latência e retri
 ## ADDED Requirements
 
 ### Requirement: Métricas de custo, tokens e Pedidos por Tenant, Equipe e Frente
-Atende à história 1. Ao fechar cada Pedido autenticado, o Gateway SHALL registrar: a contagem de Pedidos com o rótulo `status` (`ok`, `bloqueado` ou `erro`, o mesmo da auditoria), os tokens de entrada e de saída (rótulo `direction`) quando houver uso, e o custo em USD quando o Pedido terminar `ok`. Toda métrica de custo e de tokens SHALL ter os rótulos `tenant_id`, `team_id` e `frente`. Sem Frente, `frente` SHALL ser `sem_frente`; sem Equipe resolvida (Pedido recusado antes do Usuário), `team_id` SHALL ser `sem_equipe`. O custo SHALL ser o calculado pelo núcleo com o preço do Catálogo, o mesmo da auditoria.
+Atende à história 1. Ao fechar cada Pedido autenticado, o Gateway SHALL registrar: a contagem de Pedidos com o rótulo `status` (`ok`, `bloqueado` ou `erro`, o mesmo da auditoria), os tokens de entrada e de saída (rótulo `direction`) quando houver uso, e o custo em USD quando o Pedido terminar `ok`. Toda métrica de custo e de tokens SHALL ter os rótulos `tenant_id`, `team_id` e `frente`. Sem Frente, `frente` SHALL ser `sem_frente`; sem Equipe resolvida (Pedido recusado antes do Usuário), `team_id` SHALL ser `sem_equipe`. O custo SHALL ser o calculado pelo núcleo com o preço do Catálogo, o mesmo da auditoria. O `status` SHALL seguir a auditoria e as decisões de `docs/decisoes-mva.md`: `bloqueado` é todo `400`, `403` e `429` que não seja do Provedor (inclusive `400 invalid_request`), e `erro` é `5xx`, `429 provider_rate_limited` e cancelamento.
 
 #### Scenario: Pedido ok
 - **GIVEN** Ana (Tenant `vertice`, Frente Office) e o Simulated devolvendo 10 tokens de entrada e 20 de saída
@@ -58,7 +58,7 @@ Atende à história 1. O Gateway SHALL registrar a duração do Pedido (do receb
 - **THEN** o histograma recebe uma medição com `status` `erro`
 
 ### Requirement: Retries do cliente
-Atende à história 4. O Gateway SHALL contar os Pedidos autenticados cujo header `x-stainless-retry-count` é um inteiro maior que 0, com o rótulo `frente` e sem `user_id`. O valor 0, a ausência do header e um valor que não seja inteiro SHALL NOT incrementar o contador nem alterar o resultado do Pedido.
+Atende à história 4. O Gateway SHALL contar os Pedidos autenticados cujo header `x-stainless-retry-count` é só dígitos decimais, sem sinal nem espaço, de valor maior que 0, com o rótulo `frente` e sem `user_id`. O valor 0, a ausência do header e um valor que não seja só dígitos (por exemplo `abc`, `+2`, ` 2`, negativo ou grande demais) SHALL NOT incrementar o contador nem alterar o resultado do Pedido.
 
 #### Scenario: Pedido repetido pelo SDK
 - **GIVEN** um Pedido da Frente Dev com `x-stainless-retry-count: 2`
@@ -95,12 +95,17 @@ Atende à história 2. Cada Pedido de `/v1/messages` SHALL gerar um span do Pedi
 - **THEN** o span do Pedido está marcado como erro com `error_code` `alias_not_allowed` e não existe span do Provedor
 
 ### Requirement: Nenhum conteúdo nem segredo na telemetria
-Atende à história 2. Nenhuma métrica, span (nome ou atributo), evento de span ou log exportado SHALL conter prompt, resposta, valor mascarado, texto de mensagem de erro, token de autenticação nem header `Authorization` ou `x-api-key`. A instrumentação SHALL NOT capturar corpo de requisição ou resposta.
+Atende à história 2. Nenhuma métrica, span (nome ou atributo), evento de span ou log exportado SHALL conter o texto do campo `model` (a menos que seja `orbita-auto` ou um alias do Catálogo), prompt, resposta, valor mascarado, texto de mensagem de erro, token de autenticação nem header `Authorization` ou `x-api-key`. A instrumentação SHALL NOT capturar corpo de requisição ou resposta.
 
 #### Scenario: Pedido com PII e segredo
 - **GIVEN** um Pedido com CPF, e-mail e uma chave de API sintéticos no prompt
 - **WHEN** ele termina e a telemetria coletada é percorrida
 - **THEN** nenhum valor de atributo, rótulo ou mensagem de log contém o CPF, o e-mail, a chave, o texto do prompt, o texto da resposta nem o token do cliente
+
+#### Scenario: Texto livre no campo model
+- **GIVEN** um Pedido cujo `model` é um texto livre com CPF e e-mail sintéticos (nem `orbita-auto` nem alias do Catálogo)
+- **WHEN** ele termina e a telemetria e os logs coletados são percorridos
+- **THEN** o atributo do alias pedido vale `desconhecido`, e nem o span nem o log trazem o texto do campo; com `orbita-auto` ou um alias do Catálogo, o atributo traz o próprio alias
 
 #### Scenario: Pedido com erro do Provedor
 - **GIVEN** o Provedor falhando com mensagem de erro própria

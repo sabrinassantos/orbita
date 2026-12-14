@@ -109,6 +109,77 @@ public class TelemetryTests
         Assert.Equal("erro", Assert.Single(t.ForTenant(tenant.Id, "orbita.gateway.requests")).Tags["status"]);
     }
 
+    // ---- caminhos que não passam pelo pipeline completo
+
+    [Fact]
+    public async Task A_malformed_json_body_is_measured_as_a_blocked_request_with_an_error_span()
+    {
+        await using var tenant = await TempTenant.CreateAsync(100, 100);
+        using var f = Priced();
+        using var t = new TelemetryCapture();
+        var client = f.ClientWith(tenant.Token(f));
+
+        var response = await client.PostAsync("/v1/messages", new StringContent("{ isto não é json", System.Text.Encoding.UTF8, "application/json"));
+        var id = response.Headers.GetValues("x-orbita-request-id").Single();
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        var req = Assert.Single(t.ForTenant(tenant.Id, "orbita.gateway.requests"));
+        Assert.Equal("bloqueado", req.Tags["status"]);
+        Assert.Single(t.ForTenant(tenant.Id, "orbita.gateway.request.duration"));
+        Assert.Empty(t.ForTenant(tenant.Id, "orbita.gateway.tokens"));
+        var span = Assert.Single(t.Spans(a => a.OperationName == "orbita.request" && TelemetryCapture.Tag(a, "orbita.request_id") == id));
+        Assert.Equal("invalid_request", TelemetryCapture.Tag(span, "orbita.error_code"));
+        Assert.Equal("desconhecido", TelemetryCapture.Tag(span, "orbita.alias_requested"));
+    }
+
+    [Fact]
+    public async Task An_unauthenticated_request_produces_no_request_span_and_no_tenant_metric()
+    {
+        using var f = Priced();
+        using var t = new TelemetryCapture();
+
+        var response = await f.CreateClient().PostAsJsonAsync("/v1/messages", ApiHelpers.Message());
+        var id = response.Headers.GetValues("x-orbita-request-id").Single();
+
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(t.Spans(a => a.OperationName == "orbita.request" && TelemetryCapture.Tag(a, "orbita.request_id") == id));
+        Assert.Empty(t.Where(s => s.Instrument == "orbita.gateway.requests" && (s.Tags.GetValueOrDefault("tenant_id") as string) is null));
+    }
+
+    // ---- custo, logs e traces
+
+    [Fact]
+    public async Task The_cost_metric_equals_the_cost_in_the_audit_row()
+    {
+        await using var tenant = await TempTenant.CreateAsync(100, 100);
+        using var f = Priced();
+        using var t = new TelemetryCapture();
+
+        var r = await f.ClientWith(tenant.Token(f)).PostMessages(ApiHelpers.Message(maxTokens: 10));
+        var row = System.Text.Json.JsonDocument.Parse((await AuditSamples.RowJsonAsync(tenant.Id, r.Header("x-orbita-request-id")!))!).RootElement;
+
+        var audited = row.GetProperty("cost_usd").GetDecimal();
+        Assert.True(audited > 0);
+        Assert.Equal((double)audited, Assert.Single(t.ForTenant(tenant.Id, "orbita.gateway.cost")).Value, 9);
+        var tokens = t.ForTenant(tenant.Id, "orbita.gateway.tokens").ToDictionary(s => (string)s.Tags["direction"]!, s => s.Value);
+        Assert.Equal((row.GetProperty("tokens_in").GetInt32(), row.GetProperty("tokens_out").GetInt32()), ((int)tokens["input"], (int)tokens["output"]));
+    }
+
+    [Fact]
+    public async Task The_request_log_is_written_inside_the_trace_of_the_request_span()
+    {
+        await using var tenant = await TempTenant.CreateAsync(100, 100);
+        using var f = Priced();
+        using var t = new TelemetryCapture();
+
+        var r = await f.ClientWith(tenant.Token(f)).PostMessages(ApiHelpers.Message(maxTokens: 10));
+        var id = r.Header("x-orbita-request-id")!;
+
+        var span = Assert.Single(t.Spans(a => a.OperationName == "orbita.request" && TelemetryCapture.Tag(a, "orbita.request_id") == id));
+        var log = Assert.Single(f.Logs.Entries, e => e.Line.Contains($"request_id={id}") && e.Line.Contains("pedido "));
+        Assert.Equal(span.TraceId, log.TraceId);
+    }
+
     // ---- traces
 
     [Fact]
@@ -195,18 +266,47 @@ public class TelemetryTests
         Assert.DoesNotContain(values, v => v!.Contains("x-api-key", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("orbita-auto", "orbita-auto")]
+    [InlineData("orbita-economico", "orbita-economico")]
+    [InlineData("CPF 111.444.777-35 maria@example.com segredo-no-model", "desconhecido")]
+    public async Task The_model_field_never_reaches_the_span_or_the_log_unless_it_is_a_known_alias(string model, string expected)
+    {
+        await using var tenant = await TempTenant.CreateAsync(100, 100);
+        using var f = Priced();
+        using var t = new TelemetryCapture();
+
+        var r = await f.ClientWith(tenant.Token(f)).PostMessages(ApiHelpers.Message(model, maxTokens: 10));
+        var id = r.Header("x-orbita-request-id")!;
+
+        var span = Assert.Single(t.Spans(a => a.OperationName == "orbita.request" && TelemetryCapture.Tag(a, "orbita.request_id") == id));
+        Assert.Equal(expected, TelemetryCapture.Tag(span, "orbita.alias_requested"));
+        var all = t.Spans(a => a.TraceId == span.TraceId).SelectMany(a => a.TagObjects.Select(x => x.Value?.ToString())).Concat(f.Logs.Lines);
+        Assert.DoesNotContain(all, v => v?.Contains("segredo-no-model") == true || v?.Contains("111.444.777-35") == true || v?.Contains("maria@example.com") == true);
+    }
+
     // ---- exportação
 
     [Fact]
-    public async Task An_unreachable_otlp_endpoint_does_not_change_requests_or_readiness()
+    public async Task An_unreachable_otlp_endpoint_does_not_change_requests_readiness_or_latency()
     {
         await using var tenant = await TempTenant.CreateAsync(100, 100);
         using var f = Priced(new() { ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1" });
+        var client = f.ClientWith(tenant.Token(f));
+        await client.PostMessages(ApiHelpers.Message(maxTokens: 10)); // aquece o host
 
-        var r = await f.ClientWith(tenant.Token(f)).PostMessages(ApiHelpers.Message(maxTokens: 10));
+        var slowest = TimeSpan.Zero;
+        for (var i = 0; i < 5; i++)
+        {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var r = await client.PostMessages(ApiHelpers.Message(maxTokens: 10));
+            slowest = TimeSpan.FromTicks(Math.Max(slowest.Ticks, started.Elapsed.Ticks));
+            Assert.Equal(200, r.Status);
+        }
         var ready = await f.CreateClient().GetAsync("/health/ready");
 
-        Assert.Equal(200, r.Status);
         Assert.Equal(System.Net.HttpStatusCode.OK, ready.StatusCode);
+        // A exportação é em lote e assíncrona: com o destino fora do ar o cliente não espera por ela (o timeout do exportador é de segundos).
+        Assert.True(slowest < TimeSpan.FromSeconds(2), $"Pedido mais lento: {slowest.TotalMilliseconds:F0} ms");
     }
 }

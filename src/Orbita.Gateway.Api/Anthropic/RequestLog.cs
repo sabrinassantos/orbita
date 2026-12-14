@@ -2,6 +2,7 @@ using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Masking;
 using Orbita.Gateway.Core.Pipeline;
+using Orbita.Gateway.Core.Telemetry;
 
 namespace Orbita.Gateway.Api.Anthropic;
 
@@ -17,13 +18,13 @@ internal static class RequestLog
         + string.Concat(MaskTypes.All.Select(t => $" masked_{t}={{Masked_{t}}}"))
         + " audit_status={AuditStatus} status={Status} code={Code} limit={Limit}";
 
-    public static void Write(ILogger log, RequestContext context, string? requestedModel, CanonicalError? error)
+    public static void Write(ILogger log, RequestContext context, CanonicalError? error)
     {
         if (!log.IsEnabled(LogLevel.Information)) return;
         var args = new List<object?>
         {
             context.RequestId, context.Caller.TenantId, context.User?.Team.Id, context.Caller.Sub, context.Caller.Frente ?? "sem_frente",
-            context.Model?.Alias ?? requestedModel, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens,
+            context.Model?.Alias ?? context.RequestedAlias ?? TelemetryLabels.UnknownAlias, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens,
             context.ReservedUsd, context.Cost, context.BudgetWarning?.HeaderValue, context.AuditNotRecorded,
         };
         args.AddRange(MaskTypes.All.Select(t => (object?)(context.Masking?.Counts.GetValueOrDefault(t) ?? 0)));

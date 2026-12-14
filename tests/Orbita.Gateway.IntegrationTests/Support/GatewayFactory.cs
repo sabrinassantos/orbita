@@ -96,15 +96,25 @@ public sealed class CapturingLogProvider : Microsoft.Extensions.Logging.ILoggerP
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
     public IReadOnlyList<string> Lines => _lines.ToArray();
 
-    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Capture(categoryName, _lines);
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(string Line, System.Diagnostics.ActivityTraceId? TraceId)> _entries = new();
+
+    /// <summary>Cada linha com o trace ativo no instante do log (é o que o OpenTelemetry usa para correlacionar log e trace).</summary>
+    public IReadOnlyList<(string Line, System.Diagnostics.ActivityTraceId? TraceId)> Entries => _entries.ToArray();
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Capture(categoryName, _lines, _entries);
     public void Dispose() { }
 
-    private sealed class Capture(string category, System.Collections.Concurrent.ConcurrentQueue<string> lines) : Microsoft.Extensions.Logging.ILogger
+    private sealed class Capture(string category, System.Collections.Concurrent.ConcurrentQueue<string> lines,
+        System.Collections.Concurrent.ConcurrentQueue<(string Line, System.Diagnostics.ActivityTraceId? TraceId)> entries) : Microsoft.Extensions.Logging.ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
         public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
-            TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            lines.Enqueue($"[{logLevel}] {category}: {formatter(state, exception)}");
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var line = $"[{logLevel}] {category}: {formatter(state, exception)}";
+            lines.Enqueue(line);
+            entries.Enqueue((line, System.Diagnostics.Activity.Current?.TraceId));
+        }
     }
 }

@@ -41,6 +41,7 @@ public sealed class RouteStep(ICatalogStore catalog, RoutingOptions options) : I
         RouteDecision decision;
         if (requested == options.AutoAlias)
         {
+            context.RequestedAlias = requested;
             var (alias, reason) = RouteRule.ChooseAuto(context.Request.HasTools, estimate, options);
             decision = alias == options.PremiumAlias && !allowed.Contains(alias)
                 ? new RouteDecision(options.EconomicAlias, RouteReasons.PremiumDeniedByPlan, RouteReasons.PremiumDeniedByPlan)
@@ -49,6 +50,7 @@ public sealed class RouteStep(ICatalogStore catalog, RoutingOptions options) : I
         else
         {
             if (catalog.Find(requested) is null) return Task.FromResult<CanonicalError?>(CanonicalError.UnknownModel(requested));
+            context.RequestedAlias = requested;
             decision = new RouteDecision(requested, RouteReasons.ExplicitAlias);
         }
 

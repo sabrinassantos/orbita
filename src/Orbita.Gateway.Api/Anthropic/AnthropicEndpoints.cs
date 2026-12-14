@@ -30,8 +30,7 @@ public static class AnthropicEndpoints
         var caller = CallerAccessor.FromClaims(http.User, auth.Value);
         if (caller is null) return Fail(http, CanonicalError.Unauthenticated());
 
-        // O header é do cliente: só um inteiro maior que 0 conta, e nunca muda o resultado do Pedido.
-        if (OrbitaTelemetry.IsRetry(http.Request.Headers["x-stainless-retry-count"].ToString())) OrbitaTelemetry.RecordClientRetry(caller.Frente);
+        OrbitaTelemetry.RecordClientRetry(http.Request.Headers[RetryCountHeader].ToString(), caller.Frente);
 
         MessageRequest request;
         CanonicalError? parseError = null;
@@ -62,7 +61,7 @@ public static class AnthropicEndpoints
         var context = new RequestContext(requestId, caller, request) { ReceivedAt = receivedAt };
         var error = await pipeline.RunAsync(context, ct);
 
-        RequestLog.Write(log, context, request.Model, error);
+        RequestLog.Write(log, context, error);
 
         if (context.Usage is { CacheTokens: > 0 } usage)
             log.LogWarning("tokens de cache cobrados pelo preço de entrada request_id={RequestId} cache_tokens={CacheTokens}", requestId, usage.CacheTokens);
@@ -99,6 +98,7 @@ public static class AnthropicEndpoints
         });
     }
 
+    private const string RetryCountHeader = "x-stainless-retry-count";
     public const string BudgetWarningHeader = "x-orbita-budget-warning";
 
     private static async Task<IResult> Usage(

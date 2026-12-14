@@ -41,7 +41,7 @@ Custo e tokens só são registrados quando existem (Pedido `ok` para o custo; to
 
 ### 3. Retries lidos na `Api`
 
-O `Core` não conhece headers HTTP. O endpoint `/v1/messages` lê `x-stainless-retry-count` logo depois de obter o `Caller` (Frente conhecida) e chama `OrbitaTelemetry.RecordClientRetry(frente)` se `int.TryParse` der valor maior que 0. Valor inválido é ignorado em silêncio (o header é do cliente e não pode mudar o resultado). Pedidos que falham na autenticação não contam, porque não têm Frente.
+O `Core` não conhece o nome do header HTTP. O endpoint `/v1/messages` passa o valor de `x-stainless-retry-count`, logo depois de obter o `Caller` (Frente conhecida), a `OrbitaTelemetry.RecordClientRetry(valor, frente)`, que decide se conta: só dígitos decimais (`NumberStyles.None`, sem sinal nem espaço) de valor maior que 0. Valor inválido é ignorado em silêncio (o header é do cliente e não pode mudar o resultado). Pedidos que falham na autenticação não contam, porque não têm Frente.
 
 ### 4. Contingência no reporter existente
 
@@ -52,6 +52,14 @@ O `Core` não conhece headers HTTP. O endpoint `/v1/messages` lê `x-stainless-r
 `MessagePipeline.RunAsync` abre `orbita.request` (kind `Internal`, filho do span do ASP.NET Core pelo `Activity.Current`) e o fecha depois do fechamento do Pedido. `ProviderCallStep` abre `orbita.provider_call` (atributos `provider` e `model`, o modelo no Provedor) e o `RequestCloser` abre `orbita.close` (atributo `outcome`: `settle`, `release` ou `audit_only`). Atributos do span do Pedido: `orbita.request_id`, `orbita.tenant_id`, `orbita.team_id`, `orbita.user_id`, `orbita.frente`, `orbita.alias_requested`, `orbita.alias_resolved`, `orbita.route_reason`, `orbita.status`, `orbita.error_code`. Erro: `Activity.SetStatus(Error)` com o `error_code` como descrição (nunca a mensagem). Sem listener, `StartActivity` devolve `null` e nada é alocado.
 
 **O que não entra:** `AddHttpClientInstrumentation` e Npgsql ficam desligados (poderiam expor URL do Provedor e SQL com parâmetros). A instrumentação do ASP.NET Core é ligada com `RecordException = false`, e o enriquecimento padrão não captura corpo nem headers de autorização (confirmado por teste).
+
+### 5b. O campo `model` é texto livre do cliente
+
+O alias pedido só vai para o span (`orbita.alias_requested`) e para o log `pedido` depois de reconhecido: o `RouteStep` grava `RequestContext.RequestedAlias` quando o `model` é `orbita-auto` ou um alias do Catálogo. Qualquer outro valor, ou um Pedido que caiu antes da Rota, aparece como `desconhecido`. Antes, o span e o log (`alias=`) levavam o texto cru do campo, que pode ter conteúdo. O erro `unknown_model` devolvido ao próprio cliente não muda.
+
+### 5c. `status` e o `400`
+
+O rótulo `status` é o da auditoria (`AuditOutcome.Status`), decisão de `docs/decisoes-mva.md`: `bloqueado` é todo `400`, `403` e `429` que não seja do Provedor, inclusive `400 invalid_request`. O nome pode sugerir um bloqueio por regra, mas mudá-lo faria a métrica divergir da trilha; quem precisa separar usa o `error_code` do trace e do log, não da métrica.
 
 ### 6. Logs e correlação
 
