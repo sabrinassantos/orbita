@@ -16,8 +16,10 @@ public static class ReviewPrompt
         return sb.ToString();
     }
 
-    public static string Summary(IReadOnlyList<ContextFile> context) =>
-        context.Count == 0
-            ? "Sem arquivos de contexto."
-            : $"{context.Count} {(context.Count == 1 ? "arquivo" : "arquivos")} de contexto, {context.Sum(f => f.Text.Length)} caracteres.";
+    public static string Summary(IReadOnlyList<ContextFile> context)
+    {
+        if (context.Count == 0) return "Sem arquivos de contexto.";
+        var noun = context.Count == 1 ? "arquivo" : "arquivos";
+        return $"{context.Count} {noun} de contexto, {context.Sum(f => f.Text.Length)} caracteres.";
+    }
 }

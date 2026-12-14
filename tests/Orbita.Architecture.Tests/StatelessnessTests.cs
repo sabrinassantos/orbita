@@ -98,7 +98,9 @@ public class StatelessnessTests
 
     private sealed class Legitimate
     {
+#pragma warning disable SYSLIB1045 // Fixture: o teste precisa de um Regex estático legítimo, não de um gerado.
         private static readonly System.Text.RegularExpressions.Regex Pattern = new("x");
+#pragma warning restore SYSLIB1045
         private static readonly System.Diagnostics.Metrics.Meter Meter = new("legitimo");
         private static readonly System.Diagnostics.ActivitySource Source = new("legitimo");
         private const int Max = 3;

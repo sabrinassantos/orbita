@@ -253,12 +253,14 @@ public class ReportTests
         Assert.Equal(["fraco"], outcome.Gate.FailedFloorCases);
     }
 
+    private static readonly string[] FloorCaseIds = ["c1", "c2", "c3", "fraco"];
+
     [Fact]
     public async Task A_case_failing_only_the_floor_exits_with_1_even_when_the_global_gate_passes()
     {
         var scores = new Queue<int>([5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 2]);
         var fake = new FakeGateway { VerdictFor = _ => $$"""{"score":{{scores.Dequeue()}},"justification":"nota"}""" };
-        var cases = new[] { "c1", "c2", "c3", "fraco" }.Select(id => FakeGateway.Case(id)).ToList();
+        var cases = FloorCaseIds.Select(id => FakeGateway.Case(id)).ToList();
         var (report, outcome) = await Render(fake, cases);
 
         Assert.True(outcome.Gate.Mean >= 4m && outcome.Gate.PercentAtLeastPass >= 90m);

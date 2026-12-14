@@ -10,7 +10,11 @@ namespace Orbita.Gateway.IntegrationTests.Api;
 public class EvalAppTests : IDisposable
 {
     private readonly string _results = Path.Combine(Path.GetTempPath(), "orbita-app-" + Guid.NewGuid().ToString("N"));
-    public void Dispose() { if (Directory.Exists(_results)) Directory.Delete(_results, true); }
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+        if (Directory.Exists(_results)) Directory.Delete(_results, true);
+    }
 
     private static string CasesDir()
     {

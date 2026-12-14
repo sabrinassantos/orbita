@@ -15,7 +15,9 @@ public sealed class ProcessGit : IGit
 {
     public async Task<GitResult> DiffAsync(string repo, string reference, CancellationToken ct = default)
     {
+#pragma warning disable S4036 // O git vem do PATH de propósito: o caminho muda entre Windows, Linux e a imagem Docker.
         var psi = new ProcessStartInfo("git")
+#pragma warning restore S4036
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

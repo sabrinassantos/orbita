@@ -82,7 +82,8 @@ public sealed class GatewayClient(HttpClient http, string baseUrl, Func<TimeSpan
 
     public async Task<GatewayAnswer> SendAsync(string alias, string? system, string prompt, int maxTokens, CancellationToken ct = default)
     {
-        for (var attempt = 0; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
             try
             {
@@ -90,6 +91,7 @@ public sealed class GatewayClient(HttpClient http, string baseUrl, Func<TimeSpan
             }
             catch (AnthropicRateLimitException ex) when (CodeOf(ex) == "rate_limited" && attempt < MaxRateLimitRetries)
             {
+                attempt++;
                 await _delay(RateLimitWait, ct);
             }
             catch (AnthropicRateLimitException ex) when (CodeOf(ex) == "budget_exceeded")

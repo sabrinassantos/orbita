@@ -21,20 +21,7 @@ public sealed record AgentDefinition(string Name, string Model, int MaxTokens, s
     public static AgentDefinition Parse(string text, string file)
     {
         var lines = text.Replace("\r\n", "\n").Split('\n');
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-        var separator = -1;
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i].Trim();
-            if (line == "---") { separator = i; break; }
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-
-            var colon = line.IndexOf(':');
-            if (colon <= 0) throw new InputException($"{file}: linha inválida no cabeçalho do agente (esperado 'chave: valor'): '{line}'.");
-            var key = line[..colon].Trim();
-            if (!Keys.Contains(key)) throw new InputException($"{file}: campo desconhecido '{key}'. Campos aceitos: {string.Join(", ", Keys)}.");
-            if (!fields.TryAdd(key, line[(colon + 1)..].Trim())) throw new InputException($"{file}: campo '{key}' repetido.");
-        }
+        var (fields, separator) = ParseHeader(lines, file);
 
         var instructions = separator < 0 ? "" : string.Join('\n', lines.Skip(separator + 1)).Trim();
         if (instructions.Length == 0) throw new InputException($"{file}: o agente não tem instruções (escreva o texto depois da linha '---').");
@@ -45,5 +32,24 @@ public sealed record AgentDefinition(string Name, string Model, int MaxTokens, s
             throw new InputException($"{file}: 'max_tokens' deve ser um inteiro positivo (recebido '{raw}').");
 
         return new AgentDefinition(fields.GetValueOrDefault("name", Path.GetFileNameWithoutExtension(file)), model, maxTokens, instructions);
+    }
+
+    /// <summary>Lê o cabeçalho `chave: valor` até a linha `---`; devolve os campos e o índice do separador (-1 se não houver).</summary>
+    private static (Dictionary<string, string> Fields, int Separator) ParseHeader(string[] lines, string file)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            if (line == "---") return (fields, i);
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+
+            var colon = line.IndexOf(':');
+            if (colon <= 0) throw new InputException($"{file}: linha inválida no cabeçalho do agente (esperado 'chave: valor'): '{line}'.");
+            var key = line[..colon].Trim();
+            if (!Keys.Contains(key)) throw new InputException($"{file}: campo desconhecido '{key}'. Campos aceitos: {string.Join(", ", Keys)}.");
+            if (!fields.TryAdd(key, line[(colon + 1)..].Trim())) throw new InputException($"{file}: campo '{key}' repetido.");
+        }
+        return (fields, -1);
     }
 }

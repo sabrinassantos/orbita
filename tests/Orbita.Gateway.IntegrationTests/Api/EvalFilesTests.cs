@@ -9,7 +9,11 @@ public partial class EvalFilesTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "orbita-evalfiles-" + Guid.NewGuid().ToString("N"));
 
     public EvalFilesTests() => Directory.CreateDirectory(_dir);
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+        Directory.Delete(_dir, true);
+    }
 
     private static string RepoRoot()
     {

@@ -6,7 +6,9 @@ namespace Orbita.Dev.Cli;
 /// </summary>
 public sealed class CliApp(HttpMessageHandler handler, TimeSpan timeout, IGit git, TextWriter stdout, TextWriter stderr, Func<string, string?> env)
 {
+#pragma warning disable S1075 // Padrão de desenvolvimento: o Gateway local do compose; ORBITA_GATEWAY_URL o substitui.
     public const string DefaultGatewayUrl = "http://127.0.0.1:8080";
+#pragma warning restore S1075
 
     public async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken ct = default)
     {

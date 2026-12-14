@@ -15,7 +15,14 @@ public sealed record RunOutcome(
     public int InvalidCount => Executions.Count(e => e.Verdict.Status is ExecutionStatus.InvalidVerdict or ExecutionStatus.CallFailed);
     public int CheckFailedCount => Executions.Count(e => e.Verdict.Status == ExecutionStatus.CheckFailed);
 
-    public int ExitCode => Interrupted ? 2 : Gate.Passed ? 0 : 1;
+    public int ExitCode
+    {
+        get
+        {
+            if (Interrupted) return 2;
+            return Gate.Passed ? 0 : 1;
+        }
+    }
 }
 
 /// <summary>Roda cada caso N vezes pelo Gateway e pede a nota ao juiz. Nunca registra prompt nem resposta: só id, execução e nota.</summary>

@@ -12,7 +12,11 @@ namespace Orbita.Gateway.IntegrationTests.Api;
 public class EvalsEndToEndTests : IDisposable
 {
     private readonly string _results = Path.Combine(Path.GetTempPath(), "orbita-evals-e2e-" + Guid.NewGuid().ToString("N"));
-    public void Dispose() { if (Directory.Exists(_results)) Directory.Delete(_results, true); }
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+        if (Directory.Exists(_results)) Directory.Delete(_results, true);
+    }
 
     private static string CasesDir()
     {

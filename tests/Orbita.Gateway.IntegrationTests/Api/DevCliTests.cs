@@ -14,6 +14,7 @@ public class DevCliTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         foreach (var d in _temp.Where(Directory.Exists))
         {
             // No Windows os objetos do git são somente leitura.

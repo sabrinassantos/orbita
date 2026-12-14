@@ -69,7 +69,7 @@ public static class CaseLoader
         if (c.MustContain?.Any(string.IsNullOrEmpty) == true) throw new EvalConfigException($"Caso {c.Id}: must_contain tem valor vazio.");
         foreach (var pattern in c.MustNotMatch ?? [])
         {
-            try { _ = new System.Text.RegularExpressions.Regex(pattern); }
+            try { _ = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)); }
             catch (ArgumentException) { throw new EvalConfigException($"Caso {c.Id}: must_not_match tem expressão inválida."); }
         }
         return c;

@@ -20,7 +20,9 @@ public static class EvalApp
 
             var casesDir = env("EVALS_CASES_DIR") ?? Path.Combine("evals", "cases");
             var resultsDir = env("EVALS_RESULTS_DIR") ?? Path.Combine("docs", "resultados");
+#pragma warning disable S1075 // Padrão de desenvolvimento: o Gateway local do compose; GATEWAY_URL o substitui.
             var baseUrl = env("GATEWAY_URL") ?? "http://127.0.0.1:8080";
+#pragma warning restore S1075
 
             var cases = CaseLoader.Load(casesDir);
 
@@ -28,8 +30,9 @@ public static class EvalApp
             await gateway.WaitReadyAsync(TimeSpan.FromSeconds(60));
             await gateway.AuthenticateAsync();
             var visible = await gateway.ListModelsAsync();
-            foreach (var c in cases.Where(c => !visible.Contains(c.Alias) || !visible.Contains(Judge.AliasFor(c.Alias))))
-                throw new EvalConfigException($"Caso {c.Id}: o Gateway não oferece o alias {c.Alias} ou o do juiz ao Usuário Evals.");
+            var unavailable = cases.FirstOrDefault(c => !visible.Contains(c.Alias) || !visible.Contains(Judge.AliasFor(c.Alias)));
+            if (unavailable is not null)
+                throw new EvalConfigException($"Caso {unavailable.Id}: o Gateway não oferece o alias {unavailable.Alias} ou o do juiz ao Usuário Evals.");
 
             Log($"Rodada: {cases.Count} casos × {runs} execuções, pelo Gateway em {baseUrl}.");
             var outcome = await new EvalRunner(gateway, cases, runs, Log).RunAsync();
@@ -43,7 +46,8 @@ public static class EvalApp
             var report = ReportWriter.Render(new ReportInput(date, runs, cases, models, outcome, allowSimulated));
             var path = ReportWriter.Write(resultsDir, date, report);
 
-            Log($"Nota média {outcome.Gate.Mean:0.00}; {outcome.Gate.PercentAtLeastPass:0.0}% com nota ≥ 3; gate {(outcome.Interrupted ? "interrompido" : outcome.Gate.Passed ? "aprovado" : "reprovado")}.");
+            var gateStatus = GateStatus(outcome);
+            Log($"Nota média {outcome.Gate.Mean:0.00}; {outcome.Gate.PercentAtLeastPass:0.0}% com nota ≥ 3; gate {gateStatus}.");
             Log($"Relatório: {path}");
             return outcome.ExitCode;
         }
@@ -52,5 +56,11 @@ public static class EvalApp
             Log("Configuração inválida: " + ex.Message);
             return InvalidConfig;
         }
+    }
+
+    private static string GateStatus(RunOutcome outcome)
+    {
+        if (outcome.Interrupted) return "interrompido";
+        return outcome.Gate.Passed ? "aprovado" : "reprovado";
     }
 }

@@ -12,9 +12,9 @@ public sealed class CaptureHandler(HttpMessageHandler inner) : DelegatingHandler
     public static string? RetryAfterOf(HttpResponseMessage response) =>
         response.Headers.TryGetValues("retry-after", out var values) ? values.FirstOrDefault() : null;
 
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var response = await base.SendAsync(request, ct);
+        var response = await base.SendAsync(request, cancellationToken);
         LastStatus = (int)response.StatusCode;
         LastRetryAfter = RetryAfterOf(response);
         return response;

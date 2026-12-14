@@ -43,10 +43,11 @@ public sealed class RequestCloser(IBudgetLedger ledger, TimeProvider time, Audit
         return error;
     }
 
-    private static string CloseOutcome(RequestContext context, CanonicalError? error) =>
-        context.Reservation is null ? TelemetrySpans.OutcomeAuditOnly
-        : error is null && context.Cost is not null ? TelemetrySpans.OutcomeSettle
-        : TelemetrySpans.OutcomeRelease;
+    private static string CloseOutcome(RequestContext context, CanonicalError? error)
+    {
+        if (context.Reservation is null) return TelemetrySpans.OutcomeAuditOnly;
+        return error is null && context.Cost is not null ? TelemetrySpans.OutcomeSettle : TelemetrySpans.OutcomeRelease;
+    }
 
     private Task WriteAsync(RequestContext context, CanonicalError? error, AuditRecord record)
     {
