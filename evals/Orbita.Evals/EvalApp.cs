@@ -1,0 +1,56 @@
+namespace Orbita.Evals;
+
+/// <summary>Ponto de entrada testável: configuração por variáveis de ambiente, nada de estado global.</summary>
+public static class EvalApp
+{
+    public const int Passed = 0, GateFailed = 1, Interrupted = 2, InvalidConfig = 3;
+
+    public static async Task<int> RunAsync(string[] args, Func<string, string?> env, HttpClient http, TextWriter output, DateOnly? today = null)
+    {
+        void Log(string m) => output.WriteLine(m);
+        try
+        {
+            var allowSimulated = args.Contains("--allow-simulated") || env("EVALS_ALLOW_SIMULATED") == "true";
+            var refusal = ProviderGuard.Check(env, allowSimulated);
+            if (refusal is not null) { Log(refusal); return InvalidConfig; }
+
+            var runs = 3;
+            if (env("EVALS_RUNS") is { Length: > 0 } rawRuns && (!int.TryParse(rawRuns, out runs) || runs < 1))
+                throw new EvalConfigException($"EVALS_RUNS inválido: '{rawRuns}'. Use um inteiro maior ou igual a 1.");
+
+            var casesDir = env("EVALS_CASES_DIR") ?? Path.Combine("evals", "cases");
+            var resultsDir = env("EVALS_RESULTS_DIR") ?? Path.Combine("docs", "resultados");
+            var baseUrl = env("GATEWAY_URL") ?? "http://127.0.0.1:8080";
+
+            var cases = CaseLoader.Load(casesDir);
+
+            var gateway = new GatewayClient(http, baseUrl);
+            await gateway.WaitReadyAsync(TimeSpan.FromSeconds(60));
+            await gateway.AuthenticateAsync();
+            var visible = await gateway.ListModelsAsync();
+            foreach (var c in cases.Where(c => !visible.Contains(c.Alias) || !visible.Contains(Judge.AliasFor(c.Alias))))
+                throw new EvalConfigException($"Caso {c.Id}: o Gateway não oferece o alias {c.Alias} ou o do juiz ao Usuário Evals.");
+
+            Log($"Rodada: {cases.Count} casos × {runs} execuções, pelo Gateway em {baseUrl}.");
+            var outcome = await new EvalRunner(gateway, cases, runs, Log).RunAsync();
+
+            var models = new Dictionary<string, string>
+            {
+                [Aliases.Economico] = env("ORBITA_ECONOMICO_MODEL") ?? "(não informado)",
+                [Aliases.Premium] = env("ORBITA_PREMIUM_MODEL") ?? "(não informado)",
+            };
+            var date = today ?? DateOnly.FromDateTime(DateTime.Now);
+            var report = ReportWriter.Render(new ReportInput(date, runs, cases, models, outcome, allowSimulated));
+            var path = ReportWriter.Write(resultsDir, date, report);
+
+            Log($"Nota média {outcome.Gate.Mean:0.00}; {outcome.Gate.PercentAtLeastPass:0.0}% com nota ≥ 3; gate {(outcome.Interrupted ? "interrompido" : outcome.Gate.Passed ? "aprovado" : "reprovado")}.");
+            Log($"Relatório: {path}");
+            return outcome.ExitCode;
+        }
+        catch (EvalConfigException ex)
+        {
+            Log("Configuração inválida: " + ex.Message);
+            return InvalidConfig;
+        }
+    }
+}

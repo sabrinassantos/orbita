@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\evals\Orbita.Evals\Orbita.Evals.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Api\Orbita.Gateway.Api.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Core\Orbita.Gateway.Core.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Providers.Simulated\Orbita.Providers.Simulated.csproj" />

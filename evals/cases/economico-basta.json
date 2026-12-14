@@ -1,0 +1,11 @@
+{
+  "id": "economico-basta",
+  "front": "Gateway",
+  "alias": "orbita-economico",
+  "max_tokens": 800,
+  "prompt": "Qual é a capital do Brasil? Responda em uma única frase.",
+  "rubric": [
+    "Informa que a capital do Brasil é Brasília.",
+    "A resposta tem uma única frase."
+  ]
+}

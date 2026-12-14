@@ -23,6 +23,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Orbita.Gateway.UnitTests", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Orbita.Providers.Anthropic", "src\Orbita.Providers.Anthropic\Orbita.Providers.Anthropic.csproj", "{2A808786-3973-44BC-AD21-178AE15F0D5E}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "evals", "evals", "{33F416D4-75A6-5DA4-5B8E-78754CDB7034}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Orbita.Evals", "evals\Orbita.Evals\Orbita.Evals.csproj", "{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -129,6 +133,18 @@ Global
 		{2A808786-3973-44BC-AD21-178AE15F0D5E}.Release|x64.Build.0 = Release|Any CPU
 		{2A808786-3973-44BC-AD21-178AE15F0D5E}.Release|x86.ActiveCfg = Release|Any CPU
 		{2A808786-3973-44BC-AD21-178AE15F0D5E}.Release|x86.Build.0 = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|x64.Build.0 = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Debug|x86.Build.0 = Debug|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|x64.ActiveCfg = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|x64.Build.0 = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|x86.ActiveCfg = Release|Any CPU
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -142,5 +158,6 @@ Global
 		{61390E04-2153-4A9B-8F1A-AAABC7A43507} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{E0758FB5-962A-49D8-8E55-433EE0C502D8} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{2A808786-3973-44BC-AD21-178AE15F0D5E} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{1FF636C9-846A-44A7-A3EF-DF62DDBDA6D7} = {33F416D4-75A6-5DA4-5B8E-78754CDB7034}
 	EndGlobalSection
 EndGlobal

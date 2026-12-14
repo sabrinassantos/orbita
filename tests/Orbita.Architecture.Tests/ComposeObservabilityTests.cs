@@ -11,21 +11,7 @@ public partial class ComposeObservabilityTests
     [GeneratedRegex(@"depends_on:\n(?<body>(?:\s{6,}.*\n?)*)")]
     private static partial Regex DependsOnBlock();
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Orbita.sln"))) dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Orbita.sln não encontrado acima de " + AppContext.BaseDirectory);
-    }
-
-    /// <summary>Linhas do bloco de um serviço (de <c>  nome:</c> até o próximo item de dois espaços de indentação).</summary>
-    private static List<string> Service(string name)
-    {
-        var lines = File.ReadAllLines(Path.Combine(RepoRoot(), "infra", "docker-compose.yml"));
-        var start = Array.FindIndex(lines, l => l == $"  {name}:");
-        Assert.True(start >= 0, $"Serviço {name} não existe no compose.");
-        return lines.Skip(start + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("   ") || l.TrimStart().StartsWith('#') && l.StartsWith("   ")).ToList();
-    }
+    private static List<string> Service(string name) => ComposeFile.Service(name);
 
     [Fact]
     public void The_dashboard_publishes_only_the_ui_port_and_only_on_loopback()

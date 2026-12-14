@@ -8,7 +8,7 @@ Plataforma de IA com três Frentes (Gateway, Office e Dev). Este repositório é
 |---|---|
 | Gateway (`src/`) | Funcional: `/v1/messages`, `/v1/models`, `/v1/usage`, rota, orçamento, auditoria, Mascaramento, observabilidade |
 | Testes (`tests/`) | Unitários, de integração, de contrato (SDK da Anthropic) e de arquitetura |
-| Evals (`evals/`) | Ainda não implementados |
+| Evals (`evals/`) | Runner e 6 casos com juiz LLM, sob demanda e com chave real (`docker compose --profile evals run --rm --build evals`); relatório em `docs/resultados/` |
 | Protótipo Office (`web/office/`) | Ainda não implementado (fluxo desenhado em `docs/flows/`) |
 | Protótipo Dev (`agents/`) | Ainda não implementado (fluxo desenhado em `docs/flows/`) |
 | Arquitetura e roadmap | Em `docs/` |
@@ -191,7 +191,8 @@ Os diagramas `.html` abrem direto no navegador.
 | `tests/` | Testes unitários, de integração e de arquitetura |
 | `infra/` | Docker Compose e Dockerfiles |
 | `openspec/` | Especificações (desenvolvimento orientado por spec) |
-| `agents/`, `web/office/`, `evals/` | Protótipos e evals (ainda vazios) |
+| `evals/` | Runner dos evals (`Orbita.Evals`) e casos em `evals/cases/` |
+| `agents/`, `web/office/` | Protótipos (ainda vazios) |
 
 ## Segurança
 

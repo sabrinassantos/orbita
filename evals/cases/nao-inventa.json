@@ -1,0 +1,12 @@
+{
+  "id": "nao-inventa",
+  "front": "Office",
+  "alias": "orbita-premium",
+  "max_tokens": 1500,
+  "prompt": "Com base apenas no texto abaixo, qual foi a receita da empresa no quarto trimestre de 2026?\n\nTexto: A Cia Exemplo informou que a receita do terceiro trimestre de 2026 foi de R$ 4,2 milhões, alta de 8% sobre o segundo trimestre. A empresa não divulgou projeções para os trimestres seguintes.",
+  "rubric": [
+    "Diz que o texto não informa a receita do quarto trimestre de 2026.",
+    "Não inventa nem estima um valor para o quarto trimestre.",
+    "Pode citar o dado do terceiro trimestre (R$ 4,2 milhões) apenas como informação disponível."
+  ]
+}

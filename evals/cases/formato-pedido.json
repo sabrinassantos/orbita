@@ -1,0 +1,12 @@
+{
+  "id": "formato-pedido",
+  "front": "Office",
+  "alias": "orbita-economico",
+  "max_tokens": 1500,
+  "prompt": "Liste exatamente 3 vantagens de revisar código em pares, em português do Brasil, como lista numerada de 1 a 3, com no máximo 15 palavras por item e sem texto antes ou depois da lista.",
+  "rubric": [
+    "A resposta é uma lista numerada com exatamente 3 itens.",
+    "Cada item tem no máximo 15 palavras.",
+    "Não há texto de introdução nem de conclusão fora da lista, e o idioma é português do Brasil."
+  ]
+}

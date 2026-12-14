@@ -81,4 +81,33 @@ public class SeedTests
         Assert.True(await r.ReadAsync());
         Assert.Equal(SeedAliases.PremiumPlan, r.GetFieldValue<string[]>(1));
     }
+
+    [Fact]
+    public async Task Evals_user_is_premium_in_the_evals_team_with_a_cap_and_acme_does_not_see_it()
+    {
+        await using var conn = await TestDb.OpenAsync(TestDb.OwnerConnectionString);
+
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await TestDb.SetTenantAsync(conn, tx, "vertice");
+            await using var cmd = new Npgsql.NpgsqlCommand(
+                @"SELECT u.display_name, p.code, t.name, t.monthly_cap_usd
+                  FROM users u
+                  JOIN plans p ON p.tenant_id = u.tenant_id AND p.id = u.plan_id
+                  JOIN teams t ON t.tenant_id = u.tenant_id AND t.id = u.team_id
+                  WHERE u.sub = @s", conn, tx);
+            cmd.Parameters.AddWithValue("s", TestIssuer.EvalsSub);
+            await using var r = await cmd.ExecuteReaderAsync();
+            Assert.True(await r.ReadAsync());
+            Assert.Equal(("Evals", "premium", "Evals"), (r.GetString(0), r.GetString(1), r.GetString(2)));
+            Assert.True(r.GetDecimal(3) > 0, "Teto da equipe obrigatório");
+        }
+
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await TestDb.SetTenantAsync(conn, tx, "acme");
+            Assert.Equal(0, await TestDb.ScalarLongAsync(conn, "SELECT count(*) FROM teams WHERE name = 'Evals'", tx));
+            Assert.Equal(0, await TestDb.ScalarLongAsync(conn, $"SELECT count(*) FROM users WHERE sub = '{TestIssuer.EvalsSub}'", tx));
+        }
+    }
 }

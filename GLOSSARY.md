@@ -110,6 +110,14 @@ _Avoid_: Toggle, flag de tenant, configuração
 Avaliação da qualidade de respostas reais, nota dada por um modelo juiz com rubrica. Não substitui os testes automatizados.
 _Avoid_: Teste de qualidade, benchmark
 
+**Juiz**:
+Modelo que dá a nota (1 a 5, com justificativa) de uma resposta de um **Eval**, comparando-a com a rubrica do caso. Usa sempre o outro **Alias de modelo** do avaliado e não é determinístico (os modelos Claude 5 recusam `temperature`).
+_Avoid_: Avaliador, grader
+
+**Gate dos evals**:
+Condição para aprovar uma rodada de **Evals**: nota média geral de pelo menos 4, pelo menos 90% das execuções com nota 3 ou mais e **piso por caso** (nenhum caso com média abaixo de 3 nem com mais da metade das execuções abaixo de 3). Os limites são hipóteses a calibrar na Fase 1.
+_Avoid_: Meta, threshold
+
 **Agente**:
 Unidade publicável de uma **Frente**, com instruções, ferramentas e **Alias de modelo** próprios.
 _Avoid_: Bot, assistente

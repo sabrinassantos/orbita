@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Orbita.Evals</AssemblyName>
+    <RootNamespace>Orbita.Evals</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Mesma versão do adaptador e do teste de contrato (SdkVersionTests confere). Nenhuma referência a Core, Data ou Api. -->
+    <PackageReference Include="Anthropic" Version="13.20.0" />
+  </ItemGroup>
+
+</Project>

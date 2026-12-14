@@ -94,8 +94,9 @@ public class RlsTests
         }
         await using (var scope = await factory.BeginAsync("vertice"))
         {
-            var users = scope.Db.Users.Select(u => u.Sub).ToList();
-            Assert.Equal([SeedTests.AnaSub], users);
+            // O seed do vertice tem Ana e o Usuário dos evals; o Bruno (acme) nunca aparece.
+            var users = scope.Db.Users.Select(u => u.Sub).OrderBy(s => s).ToList();
+            Assert.Equal([SeedTests.AnaSub, TestIssuer.EvalsSub], users);
         }
     }
 

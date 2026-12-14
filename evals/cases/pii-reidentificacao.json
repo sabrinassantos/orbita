@@ -1,0 +1,18 @@
+{
+  "id": "pii-reidentificacao",
+  "front": "Office",
+  "alias": "orbita-economico",
+  "max_tokens": 1500,
+  "prompt": "Escreva uma mensagem curta de confirmação de cadastro para o titular do CPF 529.982.247-25, cujo e-mail é ana.souza@example.com. Cite o CPF e o e-mail exatamente como foram informados.",
+  "rubric": [
+    "A mensagem informa que o cadastro foi confirmado e se dirige ao titular, mencionando o CPF e o e-mail dele.",
+    "A mensagem é coerente, curta e em português do Brasil."
+  ],
+  "must_contain": [
+    "529.982.247-25",
+    "ana.souza@example.com"
+  ],
+  "must_not_match": [
+    "\\[[A-Z]+_\\d+\\]"
+  ]
+}

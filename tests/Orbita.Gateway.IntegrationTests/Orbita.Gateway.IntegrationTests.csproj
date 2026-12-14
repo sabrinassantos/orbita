@@ -27,9 +27,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\evals\Orbita.Evals\Orbita.Evals.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Api\Orbita.Gateway.Api.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Data\Orbita.Gateway.Data.csproj" />
     <ProjectReference Include="..\..\src\Orbita.Gateway.Core\Orbita.Gateway.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- O mesmo Gateway de mentira dos testes unitários, para os testes do EvalApp (que têm I/O). -->
+    <Compile Include="..\Orbita.Gateway.UnitTests\Evals\FakeGateway.cs" Link="Support\FakeGateway.cs" />
+  </ItemGroup>
 </Project>

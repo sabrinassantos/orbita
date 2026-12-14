@@ -10,6 +10,7 @@ public sealed class TestIssuer(string issuer, string audience)
 {
     public const string AnaSub = "a0000000-0000-4000-8000-000000000001";
     public const string BrunoSub = "b0000000-0000-4000-8000-000000000002";
+    public const string EvalsSub = "e0000000-0000-4000-8000-000000000003";
 
     private readonly RSA _rsa = RSA.Create(2048);
     public string Issuer { get; } = issuer;
@@ -46,4 +47,5 @@ public sealed class TestIssuer(string issuer, string audience)
 
     public string Ana(string azp = "orbita-dev") => Token(AnaSub, "vertice", azp);
     public string Bruno(string azp = "orbita-dev") => Token(BrunoSub, "acme", azp);
+    public string Evals(string azp = "orbita-evals") => Token(EvalsSub, "vertice", azp);
 }

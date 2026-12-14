@@ -1,0 +1,15 @@
+# Runner dos evals de qualidade (perfil `evals` do compose). Só o projeto Orbita.Evals: fala com o Gateway por HTTP.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY evals ./evals
+RUN dotnet publish evals/Orbita.Evals/Orbita.Evals.csproj -c Release -o /app
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0
+WORKDIR /app
+COPY --from=build /app ./
+COPY --from=build /src/evals/cases /app/cases
+ENV EVALS_CASES_DIR=/app/cases \
+    EVALS_RESULTS_DIR=/results
+# Roda como root de propósito: grava o relatório no volume montado de docs/resultados, sem depender do UID do host.
+ENTRYPOINT ["dotnet", "/app/Orbita.Evals.dll"]

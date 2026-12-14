@@ -100,6 +100,28 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Evals de qualidade (perfil opcional, sob demanda, custa dinheiro): exige a chave real e o Gateway com a Anthropic ligada no .env.
+  # docker compose --profile evals run --rm --build evals   (o relatório vai para docs/resultados)
+  evals:
+    profiles: ["evals"]
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.evals
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      # Só para falhar cedo e com mensagem clara; quem fala com a Anthropic é o Gateway, o runner não usa a chave.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Defina ANTHROPIC_API_KEY no .env, os evals medem a qualidade de um modelo real}
+      GATEWAY_URL: http://gateway:8080
+      ORBITA_ECONOMICO_PROVIDER: ${ORBITA_ECONOMICO_PROVIDER:-simulated}
+      ORBITA_ECONOMICO_MODEL: ${ORBITA_ECONOMICO_MODEL:-simulated-economico}
+      ORBITA_PREMIUM_PROVIDER: ${ORBITA_PREMIUM_PROVIDER:-simulated}
+      ORBITA_PREMIUM_MODEL: ${ORBITA_PREMIUM_MODEL:-simulated-premium}
+      EVALS_RUNS: ${EVALS_RUNS:-3}
+    volumes:
+      - ./docs/resultados:/results
+
   # Análise estática (perfil opcional). Servidor em http://127.0.0.1:9100; ver "Comandos" no AGENTS.md.
   sonar-db:
     profiles: ["sonar"]

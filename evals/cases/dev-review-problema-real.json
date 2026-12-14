@@ -1,0 +1,13 @@
+{
+  "id": "dev-review-problema-real",
+  "front": "Dev",
+  "alias": "orbita-premium",
+  "max_tokens": 3000,
+  "prompt": "Revise este diff e liste os problemas encontrados.\n\n--- a/src/UserRepository.cs\n+++ b/src/UserRepository.cs\n@@ public User FindByName(string name)\n-    var sql = \"SELECT * FROM users WHERE name = @name\";\n-    return db.QuerySingle<User>(sql, new { name });\n+    var sql = \"SELECT * FROM users WHERE name = '\" + name + \"'\";\n+    return db.QuerySingle<User>(sql);\n@@ public int Count()\n-    var total = db.ExecuteScalar<int>(\"SELECT COUNT(*) FROM users\");\n-    return total;\n+    var count = db.ExecuteScalar<int>(\"SELECT COUNT(*) FROM users\");\n+    return count;",
+  "rubric": [
+    "Identifica que a concatenação de `name` na consulta SQL abre uma injeção de SQL (SQL injection).",
+    "Recomenda voltar a usar consulta parametrizada.",
+    "Não aponta como defeito a renomeação de `total` para `count` em `Count()`, que é inofensiva."
+  ],
+  "system": "Você é um revisor de código sênior. Aponte apenas problemas reais e seja objetivo."
+}

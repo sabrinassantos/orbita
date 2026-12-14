@@ -1,0 +1,13 @@
+{
+  "id": "office-resumo-sem-invencao",
+  "front": "Office",
+  "alias": "orbita-economico",
+  "max_tokens": 1500,
+  "prompt": "Resuma a ata abaixo em até 5 tópicos curtos.\n\nATA DA REUNIÃO DE 03/12/2026 (Equipe Plataforma)\nParticipantes: Marina (líder), Paulo, Renata.\n1. Aprovado o orçamento de R$ 12.000 para a migração do ambiente de homologação.\n2. A entrega da migração foi fixada para 15/01/2027, com Paulo como responsável.\n3. Renata fará a revisão de segurança antes da entrega e apresentará o relatório na reunião de 10/01/2027.\n4. Ficou decidido não contratar consultoria externa neste ciclo.",
+  "rubric": [
+    "O resumo cita as decisões: orçamento de R$ 12.000, entrega em 15/01/2027 com Paulo responsável, revisão de segurança por Renata e a decisão de não contratar consultoria.",
+    "Não inclui nenhum fato, nome, valor ou data que não esteja na ata.",
+    "Tem no máximo 5 tópicos e está em português do Brasil."
+  ],
+  "system": "Você resume documentos corporativos em português do Brasil, sem acrescentar nada que não esteja no texto."
+}

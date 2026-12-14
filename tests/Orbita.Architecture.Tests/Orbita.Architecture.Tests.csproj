@@ -21,6 +21,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Orbita.Gateway.Core\Orbita.Gateway.Core.csproj" />
+    <ProjectReference Include="..\..\src\Orbita.Gateway.Data\Orbita.Gateway.Data.csproj" />
+    <ProjectReference Include="..\..\src\Orbita.Gateway.Api\Orbita.Gateway.Api.csproj" />
+    <ProjectReference Include="..\..\src\Orbita.Providers.Anthropic\Orbita.Providers.Anthropic.csproj" />
+    <ProjectReference Include="..\..\src\Orbita.Providers.Simulated\Orbita.Providers.Simulated.csproj" />
   </ItemGroup>
 
 </Project>

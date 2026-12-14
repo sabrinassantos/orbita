@@ -10,11 +10,16 @@ INSERT INTO plans (tenant_id, id, code, name, monthly_quota_usd, allowed_aliases
 ON CONFLICT (tenant_id, id) DO UPDATE SET code = EXCLUDED.code, name = EXCLUDED.name,
   monthly_quota_usd = EXCLUDED.monthly_quota_usd, allowed_aliases = EXCLUDED.allowed_aliases;
 INSERT INTO teams (tenant_id, id, name, monthly_cap_usd) VALUES
-  ('vertice', '11111111-0000-4000-8000-0000000000a1', 'Engenharia', 50.0000)
+  ('vertice', '11111111-0000-4000-8000-0000000000a1', 'Engenharia', 50.0000),
+  -- Equipe dos evals de qualidade (change quality-evals): isola o custo da demonstração.
+  ('vertice', '11111111-0000-4000-8000-0000000000a2', 'Evals', 10.0000)
 ON CONFLICT (tenant_id, id) DO UPDATE SET name = EXCLUDED.name, monthly_cap_usd = EXCLUDED.monthly_cap_usd;
 INSERT INTO users (sub, tenant_id, team_id, plan_id, display_name) VALUES
   ('a0000000-0000-4000-8000-000000000001', 'vertice',
-   '11111111-0000-4000-8000-0000000000a1', '11111111-0000-4000-8000-000000000001', 'Ana')
+   '11111111-0000-4000-8000-0000000000a1', '11111111-0000-4000-8000-000000000001', 'Ana'),
+  -- Usuário dos evals: Plano premium, para avaliar e julgar com os dois aliases.
+  ('e0000000-0000-4000-8000-000000000003', 'vertice',
+   '11111111-0000-4000-8000-0000000000a2', '11111111-0000-4000-8000-000000000002', 'Evals')
 ON CONFLICT (sub) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, team_id = EXCLUDED.team_id,
   plan_id = EXCLUDED.plan_id, display_name = EXCLUDED.display_name;
 
