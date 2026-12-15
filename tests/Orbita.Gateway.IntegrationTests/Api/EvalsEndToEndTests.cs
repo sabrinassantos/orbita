@@ -78,10 +78,10 @@ public class EvalsEndToEndTests : IDisposable
 
         // 6 casos x 3 execuções x (caso + juiz), todos pelo Gateway real.
         Assert.Equal(36, f.Simulated.Calls - calls);
-        // Todo veredito do Simulated é inválido (não é JSON de juiz): o gate reprova, mas a rodada termina e grava o relatório.
-        Assert.Equal(EvalApp.GateFailed, code);
+        // Todo veredito do Simulated é inválido (não é JSON de juiz): o gate não se aplica, a rodada termina com 0 e grava o relatório.
+        Assert.Equal(EvalApp.Passed, code);
         var report = File.ReadAllText(Assert.Single(Directory.GetFiles(_results)));
-        Assert.Contains("REPROVADO", report);
+        Assert.Contains("NÃO SE APLICA", report);
         Assert.Contains("não medem qualidade", report);
         Assert.Contains("veredito inválido ou falha de chamada (valem nota 1): 18", report);
 

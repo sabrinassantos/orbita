@@ -140,20 +140,34 @@ Atende à história 1. Um caso SHALL reprovar o piso se sua nota média for < 3 
 - **WHEN** o piso é calculado
 - **THEN** o caso passa, porque "mais da metade" exige mais de 2 de 4 execuções abaixo de 3
 
-### Requirement: Sem provedor real, nada roda
-Atende à história 1. O serviço `evals` do compose SHALL exigir `ANTHROPIC_API_KEY`. O runner SHALL ler a configuração de provedor dos aliases (`ORBITA_ECONOMICO_PROVIDER` e `ORBITA_PREMIUM_PROVIDER`, as mesmas variáveis do Gateway) e SHALL recusar a rodada, antes de qualquer pedido de caso, se algum alias não for `anthropic`, saindo com código diferente de 0 e mensagem que explica o motivo. O runner SHALL aceitar o Simulated só com um parâmetro explícito de teste, usado pela suíte automatizada.
+### Requirement: Simulado por padrão, real por escolha
+Atende à história 1. O serviço `evals` do compose SHALL subir sem `ANTHROPIC_API_KEY` (o compose SHALL NOT usar `${VAR:?}` nele, porque o Compose interpola o arquivo todo, mesmo com o perfil desligado, e quebraria o `docker compose up` num clone limpo) e SHALL trazer `EVALS_ALLOW_SIMULATED` com padrão `true`. O runner SHALL ler a configuração de provedor dos aliases (`ORBITA_ECONOMICO_PROVIDER` e `ORBITA_PREMIUM_PROVIDER`, as mesmas variáveis do Gateway; vazio vale como `simulated`) e SHALL tratar a rodada como **simulada** só quando a flag `EVALS_ALLOW_SIMULATED=true` (ou o parâmetro `--allow-simulated`) estiver ligada **e** os dois aliases estiverem no Simulated. Numa rodada simulada o runner SHALL percorrer todos os casos, marcar o relatório como simulado, tratar o gate como **não aplicável** e sair com código 0 (o juiz simulado não devolve veredito, então as notas não medem qualidade). Com a flag desligada, o runner SHALL recusar a rodada, antes de qualquer pedido de caso, se algum alias não for `anthropic`, saindo com código 3 e mensagem que explica o motivo. Com a flag ligada e algum alias em provedor real, o gate SHALL valer normalmente e o relatório SHALL NOT se declarar simulado. O `.env.example` SHALL trazer o passo a passo para o modo real e para voltar ao simulado.
 
 #### Scenario: Espera o Gateway ficar saudável
 - **WHEN** o serviço `evals` é lido do `infra/docker-compose.yml`
 - **THEN** ele depende do `gateway` com `condition: service_healthy`
 
-#### Scenario: Sem chave
-- **WHEN** `docker compose --profile evals run --rm --build evals` roda sem `ANTHROPIC_API_KEY`
-- **THEN** o compose falha com mensagem sobre a chave ausente e nenhum pedido é feito
+#### Scenario: Compose sem chave
+- **WHEN** `docker compose up --build` roda num clone limpo, sem `.env` e sem `ANTHROPIC_API_KEY`
+- **THEN** o compose sobe sem erro de variável ausente e o serviço `evals` traz `EVALS_ALLOW_SIMULATED` com padrão `true`
 
-#### Scenario: Aliases no Simulated
-- **WHEN** o runner roda sem o parâmetro de teste e um alias não é `anthropic`
-- **THEN** a rodada é recusada antes do primeiro caso, com o nome do alias na mensagem
+#### Scenario: Rodada simulada sem chave
+- **GIVEN** os dois aliases no Simulated e a flag ligada (padrão do compose)
+- **WHEN** `docker compose --profile evals run --rm --build evals` roda
+- **THEN** todos os casos rodam, o relatório declara que a rodada é simulada e que as notas não medem qualidade, o gate aparece como não aplicável e a saída é 0
+
+#### Scenario: Aliases no Simulated com a flag desligada
+- **WHEN** o runner roda com `EVALS_ALLOW_SIMULATED=false` e um alias não é `anthropic`
+- **THEN** a rodada é recusada antes do primeiro caso, com o nome do alias na mensagem e saída 3
+
+#### Scenario: Configuração mista
+- **WHEN** um alias é `anthropic` e o outro é `simulated`, com a flag ligada ou não
+- **THEN** a rodada não é tratada como simulada: com a flag desligada é recusada, e com ela ligada o gate vale
+
+#### Scenario: Modo real
+- **GIVEN** `ANTHROPIC_API_KEY`, os dois aliases em `anthropic` e `EVALS_ALLOW_SIMULATED=false`
+- **WHEN** o runner roda
+- **THEN** os casos e o juiz chamam o modelo real, o gate vale e o relatório não é marcado como simulado
 
 ### Requirement: O relatório mostra as notas de cada caso
 Atende às histórias 1 e 3. Ao fim, o runner SHALL gravar `docs/resultados/evals-<data>.md` (a data é a do relógio local de quem roda, não UTC; se o arquivo já existir, sufixo `-2`, `-3`, sem sobrescrever) com a data, os aliases avaliados e do juiz, o modelo de cada alias no Catálogo, N, a declaração de que o juiz não é determinístico e, por caso, a nota média, as notas individuais de cada execução e a marca de reprovação no piso.
@@ -174,6 +188,11 @@ Atende à história 1. O relatório SHALL trazer a nota média geral, o percentu
 - **GIVEN** média global e percentual dentro do gate, mas um caso reprovado no piso
 - **WHEN** o relatório é gerado
 - **THEN** o gate aparece como reprovado, com o `id` do caso como motivo
+
+#### Scenario: Gate numa rodada simulada
+- **GIVEN** uma rodada simulada
+- **WHEN** o relatório é gerado
+- **THEN** o gate aparece como "não se aplica (Simulated: fluxo exercitado)", sem motivos de reprovação, junto com o aviso de que as notas não medem qualidade
 
 #### Scenario: Custo zero
 - **WHEN** o custo medido da rodada é zero
@@ -196,4 +215,4 @@ Atende às histórias 1 e 3. A lógica do runner (carga dos casos, escolha do al
 #### Scenario: Rodada de ponta a ponta no Simulated
 - **GIVEN** o Gateway do `GatewayFactory` com o Simulated e o parâmetro de teste
 - **WHEN** o runner executa os casos
-- **THEN** ele faz pedidos do caso e do juiz com tokens do Usuário `Evals` e gera o relatório
+- **THEN** ele faz pedidos do caso e do juiz com tokens do Usuário `Evals` e gera o relatório, saindo com 0 (o gate não se aplica ao Simulated)

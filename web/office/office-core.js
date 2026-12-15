@@ -3,7 +3,7 @@
 export const CLIENT_ID = 'orbita-office';
 export const MODEL_ALIAS = 'orbita-auto';
 export const MAX_BYTES = 200000;
-export const MAX_TOKENS = 1024;
+export const MAX_TOKENS = 4096;
 export const NEAR_LIMIT_PERCENT = 80;
 export const EXTENSIONS = ['.txt', '.md', '.csv'];
 

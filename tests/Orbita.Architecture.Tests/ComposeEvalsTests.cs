@@ -21,9 +21,16 @@ public partial class ComposeEvalsTests
     }
 
     [Fact]
-    public void The_api_key_is_required_so_the_service_fails_early_without_it()
+    public void The_api_key_is_not_required_so_a_clean_clone_comes_up_without_it()
     {
-        Assert.Matches(@"ANTHROPIC_API_KEY:\s*\$\{ANTHROPIC_API_KEY:\?[^}]+\}", Block());
+        // Compose interpola `:?` no arquivo todo, mesmo com o perfil desligado: exigir a chave quebraria o `up` sem .env.
+        Assert.DoesNotMatch(@"\$\{[A-Z_]+:\?", File.ReadAllText(Path.Combine(ComposeFile.RepoRoot(), "infra", "docker-compose.yml")));
+    }
+
+    [Fact]
+    public void The_simulated_is_the_default_so_the_evals_run_without_a_key()
+    {
+        Assert.Matches(@"EVALS_ALLOW_SIMULATED:\s*\$\{EVALS_ALLOW_SIMULATED:-true\}", Block());
     }
 
     [Fact]

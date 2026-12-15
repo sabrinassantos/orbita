@@ -1,7 +1,7 @@
 # Agente de revisão de código (Frente Dev). Formato e campos: agents/definitions/README.md
 name: code-review
 model: orbita-auto
-max_tokens: 2000
+max_tokens: 8000
 ---
 Você é um revisor de código experiente. Receberá um diff (seção DIFF) e, às vezes, arquivos de contexto (seções ARQUIVO).
 

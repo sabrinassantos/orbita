@@ -11,5 +11,8 @@ COPY --from=build /app ./
 COPY --from=build /src/evals/cases /app/cases
 ENV EVALS_CASES_DIR=/app/cases \
     EVALS_RESULTS_DIR=/results
-# Roda como root de propósito: grava o relatório no volume montado de docs/resultados, sem depender do UID do host.
+# Usuário sem privilégios (o `app` da imagem do .NET). O relatório vai para o volume montado de docs/resultados: no Docker
+# Desktop (Windows e macOS) a gravação funciona; num host Linux a pasta precisa aceitar o UID $APP_UID ou o compose deve
+# rodar com `--user "$(id -u):$(id -g)"`.
+USER $APP_UID
 ENTRYPOINT ["dotnet", "/app/Orbita.Evals.dll"]

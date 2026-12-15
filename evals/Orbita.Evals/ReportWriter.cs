@@ -38,9 +38,9 @@ public static class ReportWriter
     private static void AppendGate(StringBuilder sb, ReportInput r)
     {
         var o = r.Outcome;
-        sb.AppendLine($"**Gate: {GateLabel(o)}**");
+        sb.AppendLine($"**Gate: {GateLabel(o, r.Simulated)}**");
         if (o.Interrupted) sb.AppendLine().AppendLine($"Interrompida por orçamento: {o.InterruptedReason}");
-        if (!o.Gate.Passed && !o.Interrupted)
+        if (!o.Gate.Passed && !o.Interrupted && !r.Simulated)
         {
             sb.AppendLine().AppendLine("Motivos da reprovação:");
             foreach (var reason in o.Gate.Reasons) sb.AppendLine($"- {reason}");
@@ -48,9 +48,10 @@ public static class ReportWriter
         if (r.Simulated) sb.AppendLine().AppendLine("> Rodada contra o adaptador Simulated (só teste do pipeline): as notas não medem qualidade.");
     }
 
-    private static string GateLabel(RunOutcome o)
+    private static string GateLabel(RunOutcome o, bool simulated)
     {
         if (o.Interrupted) return "INTERROMPIDA";
+        if (simulated) return "NÃO SE APLICA (Simulated: fluxo exercitado)";
         return o.Gate.Passed ? "APROVADO" : "REPROVADO";
     }
 

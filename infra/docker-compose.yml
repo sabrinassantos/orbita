@@ -112,13 +112,15 @@ services:
       gateway:
         condition: service_healthy
     environment:
-      # Só para falhar cedo e com mensagem clara; quem fala com a Anthropic é o Gateway, o runner não usa a chave.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Defina ANTHROPIC_API_KEY no .env, os evals medem a qualidade de um modelo real}
+      # Sem ANTHROPIC_API_KEY aqui: o Compose interpola `:?` mesmo com o perfil desligado e quebraria o `up` num clone limpo.
+      # Quem fala com a Anthropic é o Gateway; com EVALS_ALLOW_SIMULATED=false o runner recusa a rodada se os aliases não apontarem para o provedor real (ProviderGuard).
       GATEWAY_URL: http://gateway:8080
       ORBITA_ECONOMICO_PROVIDER: ${ORBITA_ECONOMICO_PROVIDER:-simulated}
       ORBITA_ECONOMICO_MODEL: ${ORBITA_ECONOMICO_MODEL:-simulated-economico}
       ORBITA_PREMIUM_PROVIDER: ${ORBITA_PREMIUM_PROVIDER:-simulated}
       ORBITA_PREMIUM_MODEL: ${ORBITA_PREMIUM_MODEL:-simulated-premium}
+      # Padrão true: os evals rodam no Simulated sem chave (o relatório sai marcado como simulado). Para medir um modelo real, ponha false no .env.
+      EVALS_ALLOW_SIMULATED: ${EVALS_ALLOW_SIMULATED:-true}
       EVALS_RUNS: ${EVALS_RUNS:-3}
     volumes:
       - ./docs/resultados:/results

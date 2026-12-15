@@ -43,8 +43,18 @@ public static class EvalApp
                 [Aliases.Premium] = env("ORBITA_PREMIUM_MODEL") ?? "(não informado)",
             };
             var date = today ?? DateOnly.FromDateTime(DateTime.Now);
-            var report = ReportWriter.Render(new ReportInput(date, runs, cases, models, outcome, allowSimulated));
+            // Só conta como simulada a rodada cujos dois aliases estão no Simulated: com provedor real o gate vale, mesmo com a flag ligada.
+            var simulatedRun = allowSimulated && ProviderGuard.IsSimulatedSetup(env);
+            var report = ReportWriter.Render(new ReportInput(date, runs, cases, models, outcome, simulatedRun));
             var path = ReportWriter.Write(resultsDir, date, report);
+
+            if (simulatedRun && !outcome.Interrupted)
+            {
+                // Contra o Simulated o juiz não devolve veredito: o gate não se aplica. O fluxo foi exercitado e isso basta.
+                Log("Fluxo exercitado no Simulated (gate não se aplica: as notas não medem qualidade).");
+                Log($"Relatório: {path}");
+                return Passed;
+            }
 
             var gateStatus = GateStatus(outcome);
             Log($"Nota média {outcome.Gate.Mean:0.00}; {outcome.Gate.PercentAtLeastPass:0.0}% com nota ≥ 3; gate {gateStatus}.");

@@ -8,7 +8,7 @@ Plataforma de IA com três Frentes (Gateway, Office e Dev). Este repositório é
 |---|---|
 | Gateway (`src/`) | Funcional: `/v1/messages`, `/v1/models`, `/v1/usage`, rota, orçamento, auditoria, Mascaramento, observabilidade |
 | Testes (`tests/`) | Unitários, de integração, de contrato (SDK da Anthropic) e de arquitetura |
-| Evals (`evals/`) | Runner e 6 casos com juiz LLM, sob demanda e com chave real (`docker compose --profile evals run --rm --build evals`); relatório em `docs/resultados/` |
+| Evals (`evals/`) | Runner e 6 casos com juiz LLM, simulados por padrão (sem chave); com chave real e `EVALS_ALLOW_SIMULATED=false`, sob demanda (`docker compose --profile evals run --rm --build evals`); relatório em `docs/resultados/` |
 | Protótipo Office (`web/office/`) | Página estática servida pelo Gateway em `/office/`: resume texto ou anexo, com o medidor de consumo; ver [Frente Office](#frente-office-a-página-office) |
 | Protótipo Dev (`agents/`) | CLI `orbita` (`review` e `usage`) sobre o Gateway, com o SDK oficial da Anthropic, sem streaming; ver [Frente Dev](#frente-dev-a-cli-orbita) |
 | Arquitetura e roadmap | Em `docs/` |
@@ -317,7 +317,7 @@ git checkout -- src/Orbita.Gateway.Core/Pipeline/Pipeline.cs
 ### Detalhes
 
 - Códigos de saída: 0 ok, 1 entrada inválida (diff vazio, referência inexistente, arquivo binário), 2 o Gateway recusou, 3 configuração ou conexão.
-- O repositório é montado somente leitura em `/workspace`; `--diff <ref>` compara a referência com a árvore de trabalho, então alterações ainda não commitadas entram no diff. Um diff muito grande recebe `context_too_large` do Gateway.
+- O repositório é montado somente leitura em `/workspace`; `--diff <ref>` compara a referência com a árvore de trabalho, então alterações ainda não commitadas entram no diff. Um diff muito grande recebe `context_too_large` do Gateway. **No Windows**, o Git do contêiner pode ver todos os arquivos como alterados por causa de fim de linha (CRLF) e o diff de `--diff HEAD` fica enorme; use um intervalo de commits, como `--diff HEAD~1..HEAD`, que não olha a árvore de trabalho.
 - Sem chave: a CLI não lê `ANTHROPIC_API_KEY`. Quem fala com o provedor é o Gateway, e o que ele usa (Simulated ou Anthropic) vem do `.env` (passo 1).
 - A CLI pede o token em `/dev/token` como `orbita-dev`. Para usar um token já emitido, defina `ORBITA_TOKEN`. Outras variáveis: `ORBITA_GATEWAY_URL` (padrão `http://127.0.0.1:8080`) e `ORBITA_TIMEOUT_SECONDS` (padrão 120).
 - Fora do Docker (precisa do SDK .NET e do `git`): `dotnet run --project agents/Orbita.Dev.Cli -- review --diff HEAD`.
@@ -409,7 +409,20 @@ Os testes `OfficeWebTests` conferem o que o Gateway serve em `/office/`, que a p
 
 ## Usar a Anthropic de verdade (opcional)
 
-Exige uma chave de **API do Console da Anthropic** (uma assinatura Claude não dá acesso à API). Copie `.env.example` para `.env` e preencha `ANTHROPIC_API_KEY`, as `ORBITA_*_PROVIDER=anthropic`, os modelos e os **preços reais** (USD por milhão de tokens, conferidos na página oficial de preços). Com preço zero o orçamento nunca bloqueia. Depois rode `docker compose up --build`. A chave nunca vai para o Git.
+Exige uma chave de **API do Console da Anthropic** (uma assinatura Claude não dá acesso à API). Copie `.env.example` para `.env` e preencha `ANTHROPIC_API_KEY`, as `ORBITA_*_PROVIDER=anthropic`, os modelos e os **preços reais** (USD por milhão de tokens, conferidos na página oficial de preços). Com preço zero o orçamento nunca bloqueia. Depois rode `docker compose up -d --build`. A chave nunca vai para o Git. O `.env.example` traz o passo a passo nos blocos **MODO SIMULADO** e **MODO REAL**.
+
+### Trocar entre simulado e real
+
+| | Simulado (padrão, sem chave) | Real (Anthropic) |
+|---|---|---|
+| Como ligar | sem `.env`, ou com as linhas de provedor e chave comentadas | `ANTHROPIC_API_KEY`, `ORBITA_*_PROVIDER=anthropic`, modelos e preços reais no `.env` |
+| Office e Dev | respondem "Resposta simulada: ..." (prova o fluxo, não a qualidade) | respondem o modelo de verdade e cobram na sua chave |
+| Evals | rodam sem chave e sem custo; o gate não se aplica e a saída é 0 | exigem também `EVALS_ALLOW_SIMULATED=false` no `.env`; o gate vale (custa dinheiro, sob demanda) |
+
+- **Ao trocar de modo, rode `docker compose down -v` antes de subir de novo.** O consumo do simulado (com preços fictícios) fica gravado no banco e conta para a Cota do Plano e o Teto da equipe; sem zerar, o modo real pode responder `budget_exceeded` por um gasto que não foi real.
+- Para voltar ao simulado, comente as linhas de chave e provedor no `.env` (ou apague o arquivo), rode `docker compose down -v` e suba de novo.
+- Evals reais: `EVALS_ALLOW_SIMULATED=false EVALS_RUNS=1 docker compose --profile evals run --rm --build evals` (uma execução por caso reduz o custo; o padrão é 3). Com `EVALS_ALLOW_SIMULATED=false` e um alias fora de `anthropic`, a rodada é recusada com saída 3.
+- A revisão do Dev e o resumo do Office usam limites de saída maiores (`max_tokens` 8000 e 4096), porque o modelo real consome parte do limite antes de escrever o texto.
 
 ## Documentação
 

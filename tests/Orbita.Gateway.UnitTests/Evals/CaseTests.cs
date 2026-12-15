@@ -100,6 +100,14 @@ public class ProviderGuardTests
         Assert.Contains(alias, message);
     }
 
+    [Theory]
+    [InlineData("simulated", "simulated", true)]
+    [InlineData(null, "", true)]
+    [InlineData("simulated", "anthropic", false)]
+    [InlineData("anthropic", "anthropic", false)]
+    public void Simulated_setup_only_when_both_aliases_are_simulated(string? economico, string? premium, bool expected) =>
+        Assert.Equal(expected, ProviderGuard.IsSimulatedSetup(Env(economico, premium)));
+
     [Fact]
     public void The_explicit_test_flag_allows_the_simulated() =>
         Assert.Null(ProviderGuard.Check(Env("simulated", "simulated"), allowSimulated: true));

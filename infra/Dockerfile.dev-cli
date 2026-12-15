@@ -11,4 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 WORKDIR /app
 COPY --from=build /app ./
 # O repositório é montado somente leitura e o dono do volume não é o usuário do contêiner: sem isso o git recusa ("dubious ownership").
-ENTRYPOINT ["sh", "-c", "git config --global --add safe.directory /workspace && exec dotnet /app/orbita.dll \"$@\"", "orbita"]
+# Vai para o /etc/gitconfig, gravado no build como root: o usuário final não precisa de HOME gravável.
+RUN git config --system --add safe.directory /workspace
+# Usuário sem privilégios (o `app` da imagem do .NET): a CLI só lê o repositório e fala com o Gateway por HTTP.
+USER $APP_UID
+ENTRYPOINT ["dotnet", "/app/orbita.dll"]
