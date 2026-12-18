@@ -121,7 +121,7 @@ public sealed class OrbitaTelemetryTests : IDisposable
     [Fact]
     public async Task A_blocked_request_has_no_tokens_and_no_cost()
     {
-        await Run(CanonicalError.BudgetExceeded(BudgetLimit.TeamCap), usage: false);
+        await Run(BudgetErrors.Exceeded(BudgetLimit.TeamCap), usage: false);
 
         Assert.Equal("bloqueado", Assert.Single(Mine("orbita.gateway.requests")).Tags["status"]);
         Assert.Empty(Mine("orbita.gateway.tokens"));
@@ -239,7 +239,7 @@ public sealed class OrbitaTelemetryTests : IDisposable
         Assert.Equal("provider_error", request.GetTagItem("orbita.error_code"));
         Assert.DoesNotContain(request.TagObjects, t => t.Value?.ToString()?.Contains("secreta") == true);
         Assert.DoesNotContain(request.Events, _ => true);
-        Assert.DoesNotContain(_activities.Where(a => a.RootId == request.RootId), a => a.StatusDescription?.Contains("secreta") == true);
+        Assert.DoesNotContain(Snapshot().Where(a => a.RootId == request.RootId), a => a.StatusDescription?.Contains("secreta") == true);
     }
 
     [Theory]
@@ -293,6 +293,12 @@ public sealed class OrbitaTelemetryTests : IDisposable
         OrbitaTelemetry.RecordAuditContingency(_tenant);
         var s = Assert.Single(Mine("orbita.gateway.audit_contingency"));
         Assert.Equal(["tenant_id"], s.Tags.Keys.ToArray());
+    }
+
+    /// <summary>Cópia dos spans até agora. O listener é global ao processo e outros testes geram spans em paralelo: nunca enumerar a lista viva.</summary>
+    private List<Activity> Snapshot()
+    {
+        lock (_lock) return [.. _activities];
     }
 
     private List<Activity> Spans(string name, string requestId)

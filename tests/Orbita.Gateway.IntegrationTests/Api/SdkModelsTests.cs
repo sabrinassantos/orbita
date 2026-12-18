@@ -1,4 +1,3 @@
-using Anthropic.Models.Models;
 using Orbita.Gateway.IntegrationTests.Support;
 
 namespace Orbita.Gateway.IntegrationTests.Api;

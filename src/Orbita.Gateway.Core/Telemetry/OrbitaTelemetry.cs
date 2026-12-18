@@ -34,6 +34,10 @@ public static class TelemetrySpans
     public const string Close = "orbita.close";
 
     public const string OutcomeTag = "orbita.outcome";
+    /// <summary>Só o nome do tipo da exceção inesperada do Provedor; nunca a mensagem, que pode citar conteúdo do pedido.</summary>
+    public const string ExceptionTypeTag = "orbita.exception_type";
+    /// <summary>Tipo da exceção de uma tentativa que falhou ao gravar a auditoria (só o nome do tipo).</summary>
+    public const string AuditFailureTag = "orbita.audit_failure";
     public const string OutcomeSettle = "settle";
     public const string OutcomeRelease = "release";
     public const string OutcomeAuditOnly = "audit_only";

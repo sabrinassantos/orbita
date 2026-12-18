@@ -33,6 +33,7 @@ public sealed class RequestCloser(IBudgetLedger ledger, TimeProvider time, Audit
             catch (Exception ex)
             {
                 failure = ex;
+                span?.SetTag(TelemetrySpans.AuditFailureTag, ex.GetType().Name);
                 if (attempt < attempts && options.RetryDelay > TimeSpan.Zero) await Task.Delay(options.RetryDelay, time);
             }
         }
@@ -45,13 +46,13 @@ public sealed class RequestCloser(IBudgetLedger ledger, TimeProvider time, Audit
 
     private static string CloseOutcome(RequestContext context, CanonicalError? error)
     {
-        if (context.Reservation is null) return TelemetrySpans.OutcomeAuditOnly;
+        if (context.Budget is null) return TelemetrySpans.OutcomeAuditOnly;
         return error is null && context.Cost is not null ? TelemetrySpans.OutcomeSettle : TelemetrySpans.OutcomeRelease;
     }
 
     private Task WriteAsync(RequestContext context, CanonicalError? error, AuditRecord record)
     {
-        if (context.Reservation is { } reservation)
+        if (context.Budget?.Reservation is { } reservation)
             return error is null && context.Cost is { } cost
                 ? ledger.SettleAsync(reservation, cost, record, CancellationToken.None)
                 : ledger.ReleaseAsync(reservation, record, CancellationToken.None);

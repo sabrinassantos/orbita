@@ -95,12 +95,38 @@ public class RoutingTests
         };
     }
 
+    /// <summary>Os dois passos da Rota, na ordem do pipeline: primeiro a estimativa, depois a resolução do alias.</summary>
+    private static async Task<CanonicalError?> Route(RequestContext ctx)
+    {
+        await new EstimateTokensStep(Options).ExecuteAsync(ctx, default);
+        return await new RouteStep(Store, Options).ExecuteAsync(ctx, default);
+    }
+
+    [Fact]
+    public void Resolver_is_pure_and_needs_no_request_context()
+    {
+        var allowed = new[] { "orbita-economico", "orbita-premium" };
+
+        var auto = RouteResolver.Resolve("orbita-auto", hasTools: true, estimatedTokens: 10, allowed, Options, Store);
+        Assert.Equal(new RouteDecision("orbita-premium", "uso_de_tools"), auto.Decision);
+        Assert.Equal("orbita-auto", auto.RecognizedAlias);
+        Assert.Null(auto.Error);
+
+        var unknown = RouteResolver.Resolve("orbita-automatico", false, 10, allowed, Options, Store);
+        Assert.Equal("unknown_model", unknown.Error!.Code);
+        Assert.Null(unknown.RecognizedAlias); // o texto cru do cliente nunca é reconhecido
+
+        var denied = RouteResolver.Resolve("orbita-premium", false, 10, ["orbita-economico"], Options, Store);
+        Assert.Equal("alias_not_allowed", denied.Error!.Code);
+        Assert.Null(denied.Decision); // a Rota nem chegou a ser definida
+    }
+
     [Fact]
     public async Task Auto_with_premium_denied_falls_back_to_economic_with_warning()
     {
         var ctx = Ctx("orbita-auto", 10, true, "orbita-economico");
 
-        var error = await new RouteStep(Store, Options).ExecuteAsync(ctx, default);
+        var error = await Route(ctx);
 
         Assert.Null(error);
         Assert.Equal(new RouteDecision("orbita-economico", "premium_negado_por_plano", "premium_negado_por_plano"), ctx.Route);
@@ -110,14 +136,14 @@ public class RoutingTests
     [Fact]
     public async Task Explicit_premium_outside_the_plan_is_403()
     {
-        var error = await new RouteStep(Store, Options).ExecuteAsync(Ctx("orbita-premium", 10, false, "orbita-economico"), default);
+        var error = await Route(Ctx("orbita-premium", 10, false, "orbita-economico"));
         Assert.Equal(("alias_not_allowed", 403), (error!.Code, error.Status));
     }
 
     [Fact]
     public async Task Near_miss_alias_is_unknown_model()
     {
-        var error = await new RouteStep(Store, Options).ExecuteAsync(Ctx("orbita-automatico", 10, false, "orbita-economico"), default);
+        var error = await Route(Ctx("orbita-automatico", 10, false, "orbita-economico"));
         Assert.Equal("unknown_model", error!.Code);
     }
 
@@ -126,9 +152,8 @@ public class RoutingTests
     {
         var atLimit = Ctx("orbita-economico", 3000, false, "orbita-economico"); // 1000 tokens = limite
         var over = Ctx("orbita-economico", 3001, false, "orbita-economico");
-        var route = new RouteStep(Store, Options);
-        await route.ExecuteAsync(atLimit, default);
-        await route.ExecuteAsync(over, default);
+        await Route(atLimit);
+        await Route(over);
 
         Assert.Null(await new InputSizeStep().ExecuteAsync(atLimit, default));
         var error = await new InputSizeStep().ExecuteAsync(over, default);

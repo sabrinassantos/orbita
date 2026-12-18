@@ -18,14 +18,22 @@ internal static class RequestLog
         + string.Concat(MaskTypes.All.Select(t => $" masked_{t}={{Masked_{t}}}"))
         + " audit_status={AuditStatus} status={Status} code={Code} limit={Limit}";
 
+    /// <summary>Escreve o log do Pedido e o aviso de tokens de cache (cobrados pelo preço de entrada), cada um no seu nível.</summary>
     public static void Write(ILogger log, RequestContext context, CanonicalError? error)
+    {
+        WriteRequest(log, context, error);
+        if (context.Usage is { CacheTokens: > 0 } usage)
+            log.LogWarning("tokens de cache cobrados pelo preço de entrada request_id={RequestId} cache_tokens={CacheTokens}", context.RequestId, usage.CacheTokens);
+    }
+
+    private static void WriteRequest(ILogger log, RequestContext context, CanonicalError? error)
     {
         if (!log.IsEnabled(LogLevel.Information)) return;
         var args = new List<object?>
         {
             context.RequestId, context.Caller.TenantId, context.User?.Team.Id, context.Caller.Sub, context.Caller.Frente ?? "sem_frente",
             context.Model?.Alias ?? context.RequestedAlias ?? TelemetryLabels.UnknownAlias, context.Route?.Alias, context.Route?.Reason, context.EstimatedInputTokens,
-            context.ReservedUsd, context.Cost, context.BudgetWarning?.HeaderValue, context.AuditNotRecorded,
+            context.Budget?.ReservedUsd, context.Cost, context.Budget?.Warning?.HeaderValue, context.AuditNotRecorded,
         };
         args.AddRange(MaskTypes.All.Select(t => (object?)(context.Masking?.Counts.GetValueOrDefault(t) ?? 0)));
         // Quando a linha não foi gravada, o status da auditoria não pode dizer "ok" nem "erro": não há linha.

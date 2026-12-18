@@ -26,9 +26,7 @@ public sealed class LimitAndReserveStep(IBudgetLedger ledger, IFeatureFlags flag
             case ReserveResult.Denied denied:
                 return denied.Error;
             case ReserveResult.Accepted accepted:
-                context.Reservation = accepted.Reservation;
-                context.ReservedUsd = amount;
-                context.BudgetWarning = accepted.Warning;
+                context.Budget = new BudgetHold(accepted.Reservation, amount, accepted.Warning);
                 return null;
             default:
                 throw new InvalidOperationException("Resultado de Reserva desconhecido.");

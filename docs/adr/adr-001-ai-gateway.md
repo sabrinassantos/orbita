@@ -129,7 +129,7 @@ Clientes e políticas usam **aliases da Órbita**. Só o catálogo sabe qual pro
 ## Garantias automatizadas
 
 1. **Teste de arquitetura** (ArchUnitNET ou NetArchTest): o build falha se `Orbita.Gateway.Core` referenciar `Anthropic`, `OpenAI` ou qualquer pacote `Orbita.Providers.*`.
-2. **Suíte de integração parametrizada por catálogo:** os mesmos testes rodam com um catálogo `simulado-como-anthropic` e outro `simulado-como-openai`, e devem produzir as mesmas decisões de rota, orçamento, PII e auditoria.
+2. **Suíte de integração parametrizada por catálogo:** os mesmos testes rodam com um catálogo `simulado-como-anthropic` e outro `simulado-como-openai`, e devem produzir as mesmas decisões de rota, orçamento, PII e auditoria (`MessagesTests`, `RoutingTests` e `ProviderAgnosticismTests`). Os dois nomes usam o adaptador Simulated: a suíte prova que o núcleo não decide pelo nome do provedor, não que dois adaptadores reais se comportam igual. Hoje só existe o adaptador da Anthropic.
 3. **Testes de contrato por adaptador:** cada adaptador real passa pela mesma bateria de testes (texto, streaming, uso de tokens, erro do provedor), rodada sob demanda com a chave real.
 4. **Teste de contrato de entrada:** o SDK oficial da Anthropic para C#, apontado para o Gateway, funciona com e sem streaming. No MVA só sem streaming; a CLI Dev, que usa o SDK, já exercita esse caminho.
 5. **Teste de provedor de formato diferente:** o Simulated finge um provedor cujo motivo de término e uso de tokens não seguem o vocabulário da Anthropic (por exemplo, `length` em vez de `max_tokens`), e o teste confere que a resposta chega ao cliente no formato Anthropic correto.

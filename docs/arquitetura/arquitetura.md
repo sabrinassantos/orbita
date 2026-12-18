@@ -75,6 +75,30 @@ Entrega parcial documentada, como o desafio permite.
 - **Administração do Tenant:** a API de administração (`gateway-admin`) e a criação de usuários ficam fora do MVA; o seed cria os Tenants `vertice` e `acme`, a Ana e o Bruno.
 - **Preços do catálogo:** valores reais precisam ser confirmados na página oficial de preços antes da demonstração; com preço zero o orçamento nunca bloqueia.
 
+### Dívida técnica de código, declarada
+
+Uma revisão de clean code e SOLID depois da entrega (`docs/relatorio-clean-code-solid.md`) separou o que foi corrigido do que ficou como dívida consciente.
+
+**Já corrigido, sem mudar comportamento (suíte verde antes e depois):**
+- Um tipo (ou grupo coeso de tipos) por arquivo no `Core` e no adaptador da Anthropic; `Pipeline.cs` deixou de ser um arquivo-cesto.
+- A resiliência (timeout e retry) é montada na composição (`ResilientChatClientFactory`), não no passo `ProviderCallStep`; uso e custo ficam num passo próprio (`CostStep`); a estimativa de tokens também (`EstimateTokensStep`), e a regra de Rota virou uma função pura (`RouteResolver`) testável sem `RequestContext`.
+- A exceção inesperada do Provedor deixa rastro no span e no log (`provider_call_failed`, com `request_id`, Provedor e o tipo da exceção); a primeira falha de gravação da auditoria, no span. Nunca a mensagem nem a pilha, que podem carregar trecho do corpo do Pedido.
+- O `retry-after` do Provedor não passa mais por um `AsyncLocal` global: o handler HTTP (`RateLimitHandler`) troca o `429` por uma exceção tipada (`ProviderRateLimitedException`) que leva o valor junto, e o mapeamento a procura na cadeia de exceções. A regra "`tools` nunca vai ao Provedor" saiu do adaptador da Anthropic e está no `ProviderCallStep` (núcleo), valendo para qualquer adaptador; a spec `anthropic-provider` diz isso.
+- `Errors` deixou de depender de `Budget` (sem ciclo entre as pastas); o limite do orçamento tem um só lugar que o conhece.
+- O endpoint `/v1/messages` ficou mais curto (leitura do corpo em `AnthropicRequestReader`, resolução do usuário em um só lugar) e as respostas de `/v1/messages`, `/v1/models` e `/v1/usage` são tipos nomeados, com o mesmo JSON de antes. O corpo de entrada é lido para um DTO tipado (`AnthropicRequest`); só `system`, `content` e `tools`, que aceitam mais de uma forma, seguem como `JsonElement`. Efeito: campo com tipo errado (por exemplo `max_tokens` como texto) agora é 400, como na API da Anthropic, e não mais ignorado.
+- `IBudgetLedger` perdeu a consulta de consumo (`IUsageReader`), a Reserva foi quebrada nas suas três etapas e Liquidação e liberação usam um só `UPDATE`.
+- A ordem dos passos do pipeline, que é um contrato implícito, passou a ter teste (`PipelineOrderTests`). Análise de estilo no build (`.editorconfig`): `using` sem uso vira aviso.
+
+**O que segue abaixo fica como está de propósito:** mexer nessas fronteiras antes de haver o motivo custa mais do que a dívida.
+
+| Dívida | Por que ficou | Gatilho para tratar |
+|---|---|---|
+| `IBudgetLedger` ainda reúne Reserva, Liquidação e auditoria | A Liquidação e a linha de auditoria precisam ser gravadas na mesma transação (ADR-004); separar a interface sem separar a transação não ganha nada | A cópia externa da auditoria (Fase 1) tirar a auditoria do Postgres |
+| `RequestContext` é estado mutável e os passos supõem a ordem (uso de `!`) | A ordem é fixa, está num só lugar e agora tem teste; os campos de orçamento já estão agrupados em `BudgetHold`; agrupar `Response`, `Usage` e `Cost` não compensa, porque passos diferentes os preenchem | O formato OpenAI na entrada (Fase 4) ou um passo novo que dependa de outro fora da sequência atual |
+| `CanonicalError` ainda concentra as fábricas dos erros | Um só lugar para o vocabulário de erros, com códigos estáveis que testes e auditoria usam; dividir por área mudaria todos os pontos de chamada | O formato OpenAI na entrada (Fase 4) exigir mapeamento próprio de erros |
+| Cinco serviços que só validam configuração na inicialização (`*StartupCheck`) | Falhar cedo foi a prioridade, e trocá-los por `ValidateOnStart` mudaria as mensagens que os testes de inicialização conferem | O Catálogo em banco (Fase 1): a validação passa a depender de dados e o padrão do .NET compensa |
+| Validação de configuração devolve `IReadOnlyList<string>` em vários validadores | Um tipo comum só renomearia o mesmo padrão e mexeria em muitos testes | Quando um terceiro validador precisar de severidade (aviso e erro) além da lista |
+
 ## 5. Estratégia de testes
 
 Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento determinístico, rodam a cada commit contra o adaptador Simulated, sem chave e sem custo. **Evals** medem a qualidade das respostas com um modelo juiz, rodam sob demanda e exigem a chave real da Anthropic. O juiz não é determinístico (os modelos Claude 5 recusam `temperature`), então a nota se estabiliza por rubrica objetiva, N execuções por caso, média e um piso por caso: nenhum caso pode ter média abaixo de 3 nem mais da metade das execuções abaixo de 3, mesmo que a média geral passe.
@@ -93,7 +117,7 @@ Testes e evals respondem a perguntas diferentes. **Testes** provam comportamento
 
 **Como rodar** (só com Docker): `docker compose --profile tests run --rm --build tests`. Fora do Docker: `docker compose up -d postgres migrate` e depois `dotnet test Orbita.sln`. O comando completo leva cerca de 10 minutos.
 
-**Evidência da última execução (14/12/2026).** `docker compose --profile tests run --rm --build tests` terminou com código de saída 0 e **608 testes executados, nenhum com falha**: 20 de arquitetura, 295 unitários e 293 de integração (resumo do executor, sem `ANTHROPIC_API_KEY`). Os evals não entram nessa contagem: rodam à parte, com chave.
+**Evidência da última execução (18/12/2026).** `docker compose --profile tests run --rm --build tests` terminou com **750 testes executados, nenhum com falha**: 28 de arquitetura, 380 unitários e 342 de integração (resumo do executor; o serviço `tests` não recebe `ANTHROPIC_API_KEY`). A execução de 14/12 (608 testes) passava só em banco novo: dois testes de evals dependiam do gasto acumulado da equipe `Evals` no Postgres e foram isolados em um Tenant temporário (ver `AI-LOG.md`). Os evals não entram nessa contagem: rodam à parte, com chave.
 
 **O que não é coberto, e por quê**
 - **Evals:** rodados uma vez com modelos reais em 14/12/2026 (Haiku 5.5 e Sonnet 5.5, 6 casos × 3 execuções): nota média 4,94, 100% das execuções com nota 3 ou mais, nenhum caso reprovado no piso, custo de cerca de US$ 0,05 (`docs/resultados/evals-2026-12-14-3.md`). É uma amostra pequena e o juiz não é determinístico: o resultado indica, não garante, e os limites do gate são hipóteses. As duas rodadas anteriores do mesmo dia, em `docs/resultados/`, revelaram defeitos do próprio runner (limite de 30 pedidos por minuto, `max_tokens` curto e juiz sem acesso aos valores mascarados) e foram corrigidos.

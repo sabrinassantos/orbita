@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Orbita.Gateway.Core.Features;
 using Orbita.Gateway.IntegrationTests.Support;

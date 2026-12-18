@@ -1,5 +1,4 @@
 using Orbita.Gateway.Core.Audit;
-using Orbita.Gateway.Core.Masking;
 
 namespace Orbita.Gateway.IntegrationTests.Support;
 

@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Orbita.Gateway.Api;
 using Orbita.Gateway.Core;
 using Orbita.Gateway.Data.Persistence;
 

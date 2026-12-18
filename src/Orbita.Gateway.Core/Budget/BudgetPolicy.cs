@@ -1,14 +1,16 @@
-using Orbita.Gateway.Core.Audit;
 using Orbita.Gateway.Core.Catalog;
-using Orbita.Gateway.Core.Errors;
 
 namespace Orbita.Gateway.Core.Budget;
 
 public enum BudgetLimit { Quota, TeamCap }
 
+/// <summary>Nome estável (header, auditoria e corpo do erro) e mensagem de cada limite do orçamento: um só lugar conhece o enum.</summary>
 public static class BudgetLimitNames
 {
     public static string Of(BudgetLimit limit) => limit == BudgetLimit.Quota ? "quota" : "team_cap";
+
+    public static string Message(BudgetLimit limit) =>
+        limit == BudgetLimit.Quota ? "A Cota mensal do usuário foi esgotada." : "O Teto mensal da equipe foi esgotado.";
 }
 
 /// <summary>Gasto liquidado e Reservas vigentes de um limite no mês, com o próprio limite (USD).</summary>
@@ -54,44 +56,6 @@ public static class ReservationCalculator
     /// <summary>Entrada estimada × preço de entrada + <c>max_tokens</c> × preço de saída, pelos preços do Catálogo.</summary>
     public static decimal Amount(ModelDefinition model, int estimatedInputTokens, int maxOutputTokens) =>
         estimatedInputTokens * model.InputPricePerMTok / 1_000_000m + maxOutputTokens * model.OutputPricePerMTok / 1_000_000m;
-}
-
-public sealed record ReservationRef(string TenantId, Guid Id);
-
-public sealed record ReserveRequest(
-    string TenantId, string RequestId, Guid TeamId, string UserSub, decimal Amount,
-    decimal QuotaLimit, decimal TeamCap, bool Blocking,
-    BudgetOptions Budget, LimitsOptions Limits);
-
-public abstract record ReserveResult
-{
-    public sealed record Accepted(ReservationRef Reservation, BudgetWarning? Warning) : ReserveResult;
-    public sealed record Denied(CanonicalError Error) : ReserveResult;
-}
-
-public sealed record UsageSnapshot(DateTimeOffset PeriodStart, DateTimeOffset PeriodEnd, LimitUsage Quota, LimitUsage TeamCap);
-
-/// <summary>
-/// Costura do orçamento (implementada em <c>Orbita.Gateway.Data</c>, sob o RLS do tenant). Reservar confere rate limit,
-/// pedidos simultâneos e orçamento, nessa ordem, e trava a Equipe para que o saldo seja exato sob concorrência.
-/// </summary>
-public interface IBudgetLedger
-{
-    Task<ReserveResult> ReserveAsync(ReserveRequest request, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Troca a Reserva pelo custo real e grava a linha de auditoria na mesma transação (ADR-004): ou as duas existem, ou nenhuma.
-    /// Idempotente na Reserva: só atua sobre Reserva em aberto.
-    /// </summary>
-    Task SettleAsync(ReservationRef reservation, decimal costUsd, AuditRecord audit, CancellationToken cancellationToken);
-
-    /// <summary>Libera a Reserva sem contar gasto e grava a linha de auditoria na mesma transação. Idempotente na Reserva.</summary>
-    Task ReleaseAsync(ReservationRef reservation, AuditRecord audit, CancellationToken cancellationToken);
-
-    /// <summary>Grava só a linha de auditoria, para o Pedido que não chegou a reservar (recusado, barrado ou malformado).</summary>
-    Task RecordAuditAsync(string tenantId, AuditRecord audit, CancellationToken cancellationToken);
-
-    Task<UsageSnapshot> GetUsageAsync(string tenantId, string userSub, Guid teamId, decimal quotaLimit, decimal teamCap, CancellationToken cancellationToken);
 }
 
 public static class BudgetPeriod

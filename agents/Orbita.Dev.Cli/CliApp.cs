@@ -14,7 +14,7 @@ public sealed class CliApp(HttpMessageHandler handler, TimeSpan timeout, IGit gi
     {
         try
         {
-            if (args.Count > 0 && args[0] is "-h" or "--help" or "help") { await stdout.WriteLineAsync(CliOptions.Usage); return 0; }
+            if (IsHelp(args)) { await stdout.WriteLineAsync(CliOptions.Usage); return 0; }
             var options = CliOptions.Parse(args);
             return options.Command == "review" ? await ReviewAsync(options, ct) : await UsageAsync(options, ct);
         }
@@ -37,7 +37,9 @@ public sealed class CliApp(HttpMessageHandler handler, TimeSpan timeout, IGit gi
         }
     }
 
-    private string GatewayUrl => string.IsNullOrWhiteSpace(env("ORBITA_GATEWAY_URL")) ? DefaultGatewayUrl : env("ORBITA_GATEWAY_URL")!;
+    private static bool IsHelp(IReadOnlyList<string> args) => args.Count > 0 && args[0] is "-h" or "--help" or "help";
+
+    private string GatewayUrl => env("ORBITA_GATEWAY_URL") is { } url && !string.IsNullOrWhiteSpace(url) ? url : DefaultGatewayUrl;
 
     private Task<GatewaySession> OpenAsync(CliOptions o, CancellationToken ct)
     {

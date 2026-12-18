@@ -56,19 +56,6 @@ public class AnthropicProviderTests
     }
 
     [Fact]
-    public async Task Tools_are_never_forwarded_to_the_provider()
-    {
-        var api = new FakeApi(_ => Json(HttpStatusCode.OK, Ok));
-        var options = Options();
-        options.Tools = [AIFunctionFactory.Create(() => "x", "buscar_ata")];
-
-        await Client(api).GetResponseAsync(Msgs, options);
-
-        Assert.DoesNotContain("buscar_ata", api.Bodies.Single());
-        Assert.DoesNotContain("\"tools\"", api.Bodies.Single());
-    }
-
-    [Fact]
     public async Task Provider_429_becomes_provider_rate_limited_with_the_retry_after()
     {
         var error = await Fail(new FakeApi(_ => Json((HttpStatusCode)429, """{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}""",

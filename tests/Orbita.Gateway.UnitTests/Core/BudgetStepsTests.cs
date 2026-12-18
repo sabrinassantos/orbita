@@ -91,20 +91,20 @@ public class BudgetStepsTests
         Assert.Equal(5m, ledger.Reserved.QuotaLimit);
         Assert.Equal(50m, ledger.Reserved.TeamCap);
         Assert.Equal(ledger.Reserved.TeamId, context.User!.Team.Id);
-        Assert.NotNull(context.Reservation);
-        Assert.Equal(0.0035m, context.ReservedUsd);
+        Assert.NotNull(context.Budget?.Reservation);
+        Assert.Equal(0.0035m, context.Budget!.ReservedUsd);
     }
 
     [Fact]
     public async Task Denied_reserve_returns_the_ledger_error_and_leaves_no_reservation()
     {
-        var ledger = new FakeLedger { Result = new ReserveResult.Denied(CanonicalError.BudgetExceeded(BudgetLimit.TeamCap)) };
+        var ledger = new FakeLedger { Result = new ReserveResult.Denied(BudgetErrors.Exceeded(BudgetLimit.TeamCap)) };
         var context = Context();
 
         var error = await Step(ledger).ExecuteAsync(context, default);
 
         Assert.Equal(("budget_exceeded", "team_cap"), (error!.Code, error.Limit));
-        Assert.Null(context.Reservation);
+        Assert.Null(context.Budget);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class BudgetStepsTests
 
         await Step(ledger).ExecuteAsync(context, default);
 
-        Assert.Equal("quota=85", context.BudgetWarning!.HeaderValue);
+        Assert.Equal("quota=85", context.Budget!.Warning!.HeaderValue);
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Exceptions;
@@ -31,31 +30,8 @@ public sealed class GatewaySession
     public static async Task<GatewaySession> OpenAsync(HttpClient http, CaptureHandler capture, string baseUrl, string? token, DevUser user, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(token)) return new GatewaySession(http, capture, baseUrl, token);
-
-        try
-        {
-            using var r = await http.PostAsJsonAsync(new Uri(baseUrl.TrimEnd('/') + "/dev/token"), new { sub = user.Sub, tenant_id = user.Tenant, client_id = ClientId }, ct);
-            if (!r.IsSuccessStatusCode)
-                throw new ConnectionException($"O Gateway recusou o token de teste (HTTP {(int)r.StatusCode}). O /dev/token só existe em Development; fora dele, defina ORBITA_TOKEN.");
-            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
-            var accessToken = doc.RootElement.GetProperty("access_token").GetString();
-            if (string.IsNullOrWhiteSpace(accessToken)) throw new ConnectionException("O Gateway devolveu um token de teste vazio.");
-            return new GatewaySession(http, capture, baseUrl, accessToken);
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
-        {
-            throw Unreachable(baseUrl, e);
-        }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
-        {
-            throw new ConnectionException("O Gateway respondeu ao /dev/token em um formato inesperado.");
-        }
+        return new GatewaySession(http, capture, baseUrl, await DevTokenClient.RequestAsync(http, baseUrl, user, ct));
     }
-
-    private static ConnectionException Unreachable(string baseUrl, Exception e) =>
-        e is TaskCanceledException
-            ? new ConnectionException($"O Gateway em {baseUrl} não respondeu a tempo (ajuste ORBITA_TIMEOUT_SECONDS).")
-            : new ConnectionException($"Não alcancei o Gateway em {baseUrl}. Ele está no ar? (ORBITA_GATEWAY_URL)");
 
     public async Task<string> SendAsync(AgentDefinition agent, string prompt, CancellationToken ct)
     {
@@ -78,7 +54,7 @@ public sealed class GatewaySession
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or AnthropicIOException)
         {
-            throw Unreachable(_baseUrl, e);
+            throw ConnectionException.Unreachable(_baseUrl, e);
         }
     }
 
@@ -96,7 +72,7 @@ public sealed class GatewaySession
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            throw Unreachable(_baseUrl, e);
+            throw ConnectionException.Unreachable(_baseUrl, e);
         }
     }
 

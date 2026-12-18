@@ -76,7 +76,7 @@ Atende às histórias 3 e 6. O adaptador SHALL converter timeout, falha de conex
 - **THEN** ela usa um servidor HTTP falso no lugar da API real e passa sem chave
 
 ### Requirement: O custo e o uso seguem o núcleo
-Atende à história 6. O adaptador SHALL devolver o uso de tokens no vocabulário do `IChatClient` e SHALL NOT calcular custo. `tools` SHALL NOT ser encaminhado ao Provedor nesta change.
+Atende à história 6. O adaptador SHALL devolver o uso de tokens no vocabulário do `IChatClient` e SHALL NOT calcular custo. `tools` SHALL NOT ser encaminhado ao Provedor nesta change; quem garante isso é o passo de chamada do núcleo (`ProviderCallStep`), que remove `tools` e o modo de ferramenta das opções antes de chamar qualquer adaptador, e não o adaptador da Anthropic.
 
 #### Scenario: Uso devolvido
 - **WHEN** a API devolve a contagem de tokens de entrada e saída
@@ -84,4 +84,4 @@ Atende à história 6. O adaptador SHALL devolver o uso de tokens no vocabulári
 
 #### Scenario: Pedido com tools
 - **WHEN** o pedido traz `tools`
-- **THEN** a chamada ao Provedor não inclui `tools`
+- **THEN** a chamada ao Provedor não inclui `tools` (coberto por teste do `ProviderCallStep`, com um cliente que registra as opções recebidas)

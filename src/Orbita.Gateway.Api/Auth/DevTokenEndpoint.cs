@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Api.Anthropic;
+using Orbita.Gateway.Core.Errors;
 
 namespace Orbita.Gateway.Api.Auth;
 

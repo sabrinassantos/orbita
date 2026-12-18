@@ -16,7 +16,6 @@ using Orbita.Gateway.Core.Providers;
 using Orbita.Gateway.Core.Routing;
 using Orbita.Gateway.Core.Tenancy;
 using Orbita.Gateway.Data.Persistence;
-using Orbita.Providers.Simulated;
 
 namespace Orbita.Gateway.Api;
 
@@ -28,10 +27,30 @@ public static class ServiceRegistration
     /// </summary>
     public static IServiceCollection AddOrbitaGateway(this IServiceCollection services)
     {
+        services.AddOrbitaAuthOptions();
+        services.AddOrbitaPersistence();
+        services.AddOrbitaBudgetAndResilience();
+        services.AddOrbitaCatalogAndProviders();
+        services.AddOrbitaFeatureFlags();
+        services.AddOrbitaPipeline();
+        services.AddOrbitaStartupChecks();
+        services.AddOrbitaAuthentication();
+        return services;
+    }
+
+    /// <summary>Registra um objeto de opções lido da seção de configuração, de forma preguiçosa (pelo DI), com os padrões do tipo se a seção não existir.</summary>
+    private static void AddConfigured<T>(this IServiceCollection services, string section) where T : class, new() =>
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(section).Get<T>() ?? new T());
+
+    private static void AddOrbitaAuthOptions(this IServiceCollection services)
+    {
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.Section);
         services.AddSingleton<AuthKeys>();
+    }
 
-        // Banco: sempre com o papel da aplicação (nunca o dono).
+    // Banco: sempre com o papel da aplicação (nunca o dono).
+    private static void AddOrbitaPersistence(this IServiceCollection services)
+    {
         services.AddSingleton(sp =>
             NpgsqlDataSource.Create(sp.GetRequiredService<IConfiguration>().GetConnectionString("Orbita")
                 ?? throw new InvalidOperationException("ConnectionStrings:Orbita não configurada.")));
@@ -39,58 +58,82 @@ public static class ServiceRegistration
         services.AddSingleton<IUserDirectory, UserDirectory>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IBudgetLedger, BudgetLedger>();
+        services.AddSingleton<IUsageReader>(sp => sp.GetRequiredService<IBudgetLedger>());
+    }
 
-        // Orçamento, limites de vazão e resiliência (validados na inicialização: BudgetStartupCheck).
-        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(BudgetOptions.Section).Get<BudgetOptions>() ?? new BudgetOptions());
-        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(LimitsOptions.Section).Get<LimitsOptions>() ?? new LimitsOptions());
-        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(ResilienceOptions.Section).Get<ResilienceOptions>() ?? new ResilienceOptions());
+    // Orçamento, limites de vazão e resiliência (validados na inicialização: BudgetStartupCheck).
+    private static void AddOrbitaBudgetAndResilience(this IServiceCollection services)
+    {
+        services.AddConfigured<BudgetOptions>(BudgetOptions.Section);
+        services.AddConfigured<LimitsOptions>(LimitsOptions.Section);
+        services.AddConfigured<ResilienceOptions>(ResilienceOptions.Section);
+    }
 
-        // Catálogo (global, em configuração), validado na inicialização.
-        services.AddSingleton<ICatalogStore>(sp =>
-        {
-            var config = sp.GetRequiredService<IConfiguration>();
-            var entries = config.GetSection("Orbita:Models").Get<List<CatalogEntryOptions>>() ?? [];
-            var providers = sp.GetRequiredService<IChatClientFactory>().RegisteredProviders;
-            var result = CatalogValidator.Validate(entries, providers, sp.GetRequiredService<IHostEnvironment>().IsDevelopment());
+    // Catálogo (global, em configuração), validado na inicialização, e a fábrica de clientes de provedor com timeout e retry.
+    private static void AddOrbitaCatalogAndProviders(this IServiceCollection services)
+    {
+        services.AddSingleton<ICatalogStore>(CreateCatalog);
+        services.AddSingleton<ChatClientFactory>();
+        services.AddSingleton<IChatClientFactory>(sp => new ResilientChatClientFactory(
+            sp.GetRequiredService<ChatClientFactory>(), sp.GetRequiredService<ResilienceOptions>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddConfigured<RoutingOptions>(RoutingOptions.Section);
+    }
 
-            var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Orbita.Gateway.Catalog");
-            foreach (var w in result.Warnings) log.LogWarning("{Warning}", w);
-            if (!result.IsValid)
-                throw new InvalidOperationException("Catálogo inválido: " + string.Join(" | ", result.Errors));
-            return new InMemoryCatalogStore(result.Models);
-        });
-        services.AddSingleton<IChatClientFactory, ChatClientFactory>();
-        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions());
+    private static InMemoryCatalogStore CreateCatalog(IServiceProvider sp)
+    {
+        var config = sp.GetRequiredService<IConfiguration>();
+        var entries = config.GetSection("Orbita:Models").Get<List<CatalogEntryOptions>>() ?? [];
+        var providers = sp.GetRequiredService<IChatClientFactory>().RegisteredProviders;
+        var result = CatalogValidator.Validate(entries, providers, sp.GetRequiredService<IHostEnvironment>().IsDevelopment());
 
-        // Feature flags: seção FeatureManagement, sem cache próprio. Validadas na inicialização (FeatureFlagsStartupCheck).
+        var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Orbita.Gateway.Catalog");
+        foreach (var w in result.Warnings) log.LogWarning("{Warning}", w);
+        if (!result.IsValid)
+            throw new InvalidOperationException("Catálogo inválido: " + string.Join(" | ", result.Errors));
+        return new InMemoryCatalogStore(result.Models);
+    }
+
+    // Feature flags: seção FeatureManagement, sem cache próprio. Validadas na inicialização (FeatureFlagsStartupCheck).
+    private static void AddOrbitaFeatureFlags(this IServiceCollection services)
+    {
         services.AddFeatureManagement();
         services.AddSingleton<IFeatureFlags, ConfigurationFeatureFlags>();
+    }
 
-        // Pipeline: a ordem de registro é a ordem de execução. As changes 2 a 4 inserem rota, orçamento, PII e auditoria.
+    /// <summary>Os passos do pipeline. A ordem de registro é a ordem de execução (há teste que a fixa: <c>PipelineOrderTests</c>).</summary>
+    private static void AddOrbitaPipeline(this IServiceCollection services)
+    {
         services.AddSingleton<IPipelineStep, ResolveUserStep>();
         services.AddSingleton<IPipelineStep, StreamingStep>();
         services.AddSingleton<IPipelineStep, ValidateRequestStep>();
         services.AddSingleton<IPipelineStep, MaskingStep>();
+        services.AddSingleton<IPipelineStep, EstimateTokensStep>();
         services.AddSingleton<IPipelineStep, RouteStep>();
         services.AddSingleton<IPipelineStep, InputSizeStep>();
         services.AddSingleton<IPipelineStep, LimitAndReserveStep>();
         services.AddSingleton<IPipelineStep, ProviderCallStep>();
+        services.AddSingleton<IPipelineStep, CostStep>();
         services.AddSingleton<IPipelineStep, RestoreStep>();
-        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection(AuditOptions.Section).Get<AuditOptions>() ?? new AuditOptions());
+        services.AddConfigured<AuditOptions>(AuditOptions.Section);
         services.AddSingleton<IAuditContingencyReporter, LogAuditContingencyReporter>();
         services.AddSingleton<RequestCloser>();
         services.AddSingleton<MessagePipeline>();
+    }
 
+    private static void AddOrbitaStartupChecks(this IServiceCollection services)
+    {
         services.AddHostedService<StartupValidation>();
         services.AddHostedService<FeatureFlagsStartupCheck>();
         services.AddHostedService<BudgetStartupCheck>();
         services.AddHostedService<AuditStartupCheck>();
+    }
 
+    private static void AddOrbitaAuthentication(this IServiceCollection services)
+    {
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<IOptions<AuthOptions>, AuthKeys>(ConfigureJwt);
         services.AddAuthorization();
-        return services;
     }
 
     private static void ConfigureJwt(JwtBearerOptions jwt, IOptions<AuthOptions> options, AuthKeys keys)

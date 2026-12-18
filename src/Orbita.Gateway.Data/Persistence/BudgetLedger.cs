@@ -16,29 +16,14 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
     public async Task<ReserveResult> ReserveAsync(ReserveRequest request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var period = DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
-        var windowStart = now - request.Limits.RateWindow;
+        var period = CurrentPeriod(now);
 
         await using var scope = await factory.BeginAsync(request.TenantId, cancellationToken);
         var db = scope.Db;
 
         // 1) Vazão, antes da trava: pedido barrado não segura a Equipe nem consome saldo.
-        var limits = (await db.Database.SqlQuery<LimitsRow>($"""
-            SELECT COUNT(*) FILTER (WHERE created_at > {windowStart})::int AS "InWindow",
-                   MIN(created_at) FILTER (WHERE created_at > {windowStart}) AS "Oldest",
-                   COUNT(*) FILTER (WHERE state = 'open' AND expires_at > {now})::int AS "Open"
-            FROM budget_reservations
-            WHERE tenant_id = {request.TenantId} AND user_sub = {request.UserSub} AND created_at > {now - TimeSpan.FromDays(1)}
-            """).ToListAsync(cancellationToken)).Single();
-
-        if (limits.InWindow >= request.Limits.RequestsPerWindow)
-        {
-            var oldest = limits.Oldest ?? now;
-            var wait = (int)Math.Ceiling((oldest + request.Limits.RateWindow - now).TotalSeconds);
-            return new ReserveResult.Denied(CanonicalError.RateLimited(Math.Max(1, wait)));
-        }
-        if (limits.Open >= request.Limits.MaxConcurrent)
-            return new ReserveResult.Denied(CanonicalError.ConcurrencyLimitExceeded());
+        if (await CheckThroughputAsync(db, request, now, cancellationToken) is { } throttled)
+            return new ReserveResult.Denied(throttled);
 
         // 2) Trava a linha da Equipe. Todo Usuário pertence a uma só Equipe, então isso serializa o Teto e a Cota.
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -51,8 +36,38 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
 
         var evaluation = BudgetPolicy.Evaluate(quota, team, request.Amount, request.Budget, request.Blocking);
         if (evaluation.BlockedBy is { } blocked)
-            return new ReserveResult.Denied(CanonicalError.BudgetExceeded(blocked));
+            return new ReserveResult.Denied(BudgetErrors.Exceeded(blocked));
 
+        var id = await InsertReservationAsync(db, request, period, now, cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+
+        return new ReserveResult.Accepted(new ReservationRef(request.TenantId, id), evaluation.Warning);
+    }
+
+    /// <summary>Rate limit e pedidos simultâneos do Usuário. Devolve o erro a responder, ou <c>null</c> se o Pedido pode seguir.</summary>
+    private static async Task<CanonicalError?> CheckThroughputAsync(OrbitaDbContext db, ReserveRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var windowStart = now - request.Limits.RateWindow;
+        var limits = (await db.Database.SqlQuery<LimitsRow>($"""
+            SELECT COUNT(*) FILTER (WHERE created_at > {windowStart})::int AS "InWindow",
+                   MIN(created_at) FILTER (WHERE created_at > {windowStart}) AS "Oldest",
+                   COUNT(*) FILTER (WHERE state = 'open' AND expires_at > {now})::int AS "Open"
+            FROM budget_reservations
+            WHERE tenant_id = {request.TenantId} AND user_sub = {request.UserSub} AND created_at > {now - TimeSpan.FromDays(1)}
+            """).ToListAsync(cancellationToken)).Single();
+
+        if (limits.InWindow >= request.Limits.RequestsPerWindow)
+        {
+            var oldest = limits.Oldest ?? now;
+            var wait = (int)Math.Ceiling((oldest + request.Limits.RateWindow - now).TotalSeconds);
+            return CanonicalError.RateLimited(Math.Max(1, wait));
+        }
+        return limits.Open >= request.Limits.MaxConcurrent ? CanonicalError.ConcurrencyLimitExceeded() : null;
+    }
+
+    private static async Task<Guid> InsertReservationAsync(
+        OrbitaDbContext db, ReserveRequest request, DateOnly period, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var id = Guid.NewGuid();
         var expires = now + request.Budget.ReservationTtl;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -60,10 +75,10 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
               (tenant_id, id, request_id, team_id, user_sub, period, reserved_usd, state, created_at, expires_at)
             VALUES ({request.TenantId}, {id}, {request.RequestId}, {request.TeamId}, {request.UserSub}, {period}, {request.Amount}, 'open', {now}, {expires})
             """, cancellationToken);
-        await scope.CommitAsync(cancellationToken);
-
-        return new ReserveResult.Accepted(new ReservationRef(request.TenantId, id), evaluation.Warning);
+        return id;
     }
+
+    private static DateOnly CurrentPeriod(DateTimeOffset now) => DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
 
     public Task SettleAsync(ReservationRef reservation, decimal costUsd, AuditRecord audit, CancellationToken cancellationToken) =>
         CloseReservationAsync(reservation, settledCost: costUsd, audit, cancellationToken);
@@ -88,16 +103,12 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
         var now = time.GetUtcNow();
         await using var scope = await factory.BeginAsync(reservation.TenantId, cancellationToken);
         // Só Reserva em aberto: repetir não conta duas vezes, e liquidar depois de liberar não faz nada.
-        if (settledCost is { } cost)
-            await scope.Db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE budget_reservations SET state = 'settled', settled_usd = {cost}, settled_at = {now}
-                WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
-                """, cancellationToken);
-        else
-            await scope.Db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE budget_reservations SET state = 'released', settled_at = {now}
-                WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
-                """, cancellationToken);
+        // Liberar não grava custo (settled_usd nulo), como a constraint (state = 'settled') = (settled_usd IS NOT NULL) exige.
+        var state = settledCost is null ? "released" : "settled";
+        await scope.Db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE budget_reservations SET state = {state}, settled_usd = {settledCost}, settled_at = {now}
+            WHERE tenant_id = {reservation.TenantId} AND id = {reservation.Id} AND state = 'open'
+            """, cancellationToken);
         await InsertAuditAsync(scope.Db, audit, cancellationToken);
         await scope.CommitAsync(cancellationToken);
     }
@@ -119,7 +130,7 @@ public sealed class BudgetLedger(TenantScopedDbContextFactory factory, TimeProvi
         string tenantId, string userSub, Guid teamId, decimal quotaLimit, decimal teamCap, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var period = DateOnly.FromDateTime(BudgetPeriod.Start(now).UtcDateTime);
+        var period = CurrentPeriod(now);
         await using var scope = await factory.BeginAsync(tenantId, cancellationToken);
         var sums = await ReadSumsAsync(scope.Db, tenantId, userSub, teamId, period, now, cancellationToken);
         return new UsageSnapshot(

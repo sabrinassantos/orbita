@@ -1,10 +1,11 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Orbita.Gateway.Core.Catalog;
 using Orbita.Gateway.Core.Errors;
 using Orbita.Gateway.Core.Pipeline;
 using Orbita.Gateway.Core.Providers;
-using Orbita.Gateway.Core.Tenancy;
 using Orbita.Providers.Simulated;
 
 namespace Orbita.Gateway.UnitTests.Core;
@@ -94,9 +95,11 @@ public class PipelineAndErrorTests
         };
         var context = new RequestContext("req_1", new Caller("vertice", "s", null), request) { Model = model };
 
-        var error = await new ProviderCallStep(sp.GetRequiredService<IChatClientFactory>(), new Orbita.Gateway.Core.Budget.ResilienceOptions(), TimeProvider.System).ExecuteAsync(context, default);
-
+        var error = await new ProviderCallStep(new ResilientChatClientFactory(sp.GetRequiredService<IChatClientFactory>(), new Orbita.Gateway.Core.Budget.ResilienceOptions(), TimeProvider.System), NullLogger<ProviderCallStep>.Instance).ExecuteAsync(context, default);
         Assert.Null(error);
+        Assert.Null(context.Cost); // o passo do provedor só guarda a resposta
+        Assert.Null(await new CostStep().ExecuteAsync(context, default));
+
         Assert.Equal(4, context.Usage!.InputTokens);
         Assert.Equal(4 * 1000m / 1_000_000m + context.Usage.OutputTokens * 2000m / 1_000_000m, context.Cost);
     }
@@ -113,10 +116,107 @@ public class PipelineAndErrorTests
             Model = new ModelDefinition("a", "boom", "m", 1, 1, 1, null, false),
         };
 
-        var error = await new ProviderCallStep(sp.GetRequiredService<IChatClientFactory>(), new Orbita.Gateway.Core.Budget.ResilienceOptions(), TimeProvider.System).ExecuteAsync(context, default);
+        var error = await new ProviderCallStep(new ResilientChatClientFactory(sp.GetRequiredService<IChatClientFactory>(), new Orbita.Gateway.Core.Budget.ResilienceOptions(), TimeProvider.System), NullLogger<ProviderCallStep>.Instance).ExecuteAsync(context, default);
 
         Assert.Equal("provider_error", error!.Code);
         _ = options;
+    }
+
+    [Fact]
+    public void Resilient_factory_hands_out_the_client_wrapped_with_timeout_and_retry()
+    {
+        var services = new ServiceCollection().AddSimulatedProvider("simulated");
+        services.AddSingleton<IChatClientFactory, ChatClientFactory>();
+        using var sp = services.BuildServiceProvider();
+        var factory = new ResilientChatClientFactory(
+            sp.GetRequiredService<IChatClientFactory>(), new Orbita.Gateway.Core.Budget.ResilienceOptions(), TimeProvider.System);
+
+        Assert.Equal(["simulated"], factory.RegisteredProviders);
+        Assert.IsType<ResilientChatClient>(factory.Get("simulated"));
+        Assert.Throws<InvalidOperationException>(() => factory.Get("openai"));
+    }
+
+    [Fact]
+    public async Task Unexpected_provider_exception_marks_the_span_and_the_log_with_the_type_only_never_the_message()
+    {
+        // O listener é global ao processo: só entram os spans deste provedor, de nome único, para testes em paralelo não interferirem.
+        const string provider = "boom-span";
+        var spans = new System.Collections.Concurrent.ConcurrentQueue<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == Orbita.Gateway.Core.Telemetry.OrbitaTelemetry.Name,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = a => { if (a.GetTagItem("orbita.provider") as string == provider) spans.Enqueue(a); },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        var services = new ServiceCollection().AddChatClientProvider(provider, _ => new ThrowingClient());
+        services.AddSingleton<IChatClientFactory, ChatClientFactory>();
+        using var sp = services.BuildServiceProvider();
+        var context = new RequestContext("req_1", new Caller("v", "s", null), new MessageRequest())
+        {
+            Model = new ModelDefinition("a", provider, "m", 1, 1, 1, null, false),
+        };
+
+        var log = new CapturingLogger();
+        var error = await new ProviderCallStep(sp.GetRequiredService<IChatClientFactory>(), log).ExecuteAsync(context, default);
+
+        Assert.Equal("provider_error", error!.Code);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Equal($"provider_call_failed request_id=req_1 provider={provider} exception_type={nameof(HttpRequestException)}", entry.Message);
+        Assert.Null(entry.Exception); // nem a mensagem nem a pilha: podem carregar trecho do corpo do Pedido
+        Assert.DoesNotContain("falha", entry.Message);
+        var span = Assert.Single(spans.ToArray(), a => a.OperationName == Orbita.Gateway.Core.Telemetry.TelemetrySpans.ProviderCall);
+        Assert.Equal(nameof(HttpRequestException), span.GetTagItem(Orbita.Gateway.Core.Telemetry.TelemetrySpans.ExceptionTypeTag));
+        Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+        Assert.DoesNotContain(span.TagObjects, t => t.Value?.ToString()?.Contains("falha") == true);
+    }
+
+    [Fact]
+    public async Task Tools_never_reach_the_provider_whatever_the_adapter()
+    {
+        var recorder = new RecordingClient();
+        var services = new ServiceCollection().AddChatClientProvider("rec-tools", _ => recorder);
+        services.AddSingleton<IChatClientFactory, ChatClientFactory>();
+        using var sp = services.BuildServiceProvider();
+        var request = new MessageRequest();
+        request.Options.Tools = [AIFunctionFactory.Create(() => "x", "buscar_ata")];
+        request.Options.ToolMode = ChatToolMode.RequireAny;
+        var context = new RequestContext("req_1", new Caller("v", "s", null), request)
+        {
+            Model = new ModelDefinition("a", "rec-tools", "m-up", 1, 1, 1, null, false),
+        };
+
+        var error = await new ProviderCallStep(sp.GetRequiredService<IChatClientFactory>(), NullLogger<ProviderCallStep>.Instance).ExecuteAsync(context, default);
+
+        Assert.Null(error);
+        Assert.Null(recorder.Options!.Tools);
+        Assert.Null(recorder.Options.ToolMode);
+        Assert.Equal("m-up", recorder.Options.ModelId);
+        Assert.NotNull(request.Options.Tools); // o pedido original não é alterado: a Rota já usou o sinal
+    }
+
+    private sealed class RecordingClient : IChatClient
+    {
+        public ChatOptions? Options { get; private set; }
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> m, ChatOptions? o = null, CancellationToken c = default)
+        {
+            Options = o;
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+        }
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> m, ChatOptions? o = null, CancellationToken c = default) => throw new NotSupportedException();
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    private sealed class CapturingLogger : ILogger<ProviderCallStep>
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception), exception));
     }
 
     private sealed class ThrowingClient : IChatClient

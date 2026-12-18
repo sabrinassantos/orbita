@@ -9,64 +9,52 @@ namespace Orbita.Gateway.Api.Anthropic;
 public static class AnthropicMapper
 {
     /// <summary>Converte o corpo de <c>/v1/messages</c>. Só blocos de texto; outros marcam o pedido como não suportado.</summary>
-    public static MessageRequest ToCanonical(JsonElement body)
+    public static MessageRequest ToCanonical(AnthropicRequest body)
     {
-        if (body.ValueKind != JsonValueKind.Object)
-            throw new CanonicalErrorException(CanonicalError.InvalidRequest("O corpo deve ser um objeto JSON."));
-
         var messages = new List<ChatMessage>();
-        var unsupported = ReadSystem(body, messages);
-        unsupported |= ReadMessages(body, messages);
+        var unsupported = ReadSystem(body.System, messages);
+        unsupported |= ReadMessages(body.Messages, messages);
 
         return new MessageRequest
         {
-            Model = body.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString() : null,
-            Stream = body.TryGetProperty("stream", out var stream) && stream.ValueKind == JsonValueKind.True,
+            Model = body.Model,
+            Stream = body.Stream == true,
             Messages = messages,
             Options = ReadOptions(body),
             HasUnsupportedContent = unsupported,
-            HasTools = body.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array && tools.GetArrayLength() > 0,
+            HasTools = body.Tools.ValueKind == JsonValueKind.Array && body.Tools.GetArrayLength() > 0,
         };
     }
 
-    private static bool ReadSystem(JsonElement body, List<ChatMessage> messages)
+    private static bool ReadSystem(JsonElement system, List<ChatMessage> messages)
     {
-        if (!body.TryGetProperty("system", out var system) || system.ValueKind == JsonValueKind.Null) return false;
+        if (system.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return false;
         var (text, unsupported) = ReadContent(system);
         if (text.Length > 0) messages.Add(new ChatMessage(ChatRole.System, text));
         return unsupported;
     }
 
-    private static bool ReadMessages(JsonElement body, List<ChatMessage> messages)
+    private static bool ReadMessages(List<AnthropicMessage>? list, List<ChatMessage> messages)
     {
-        if (!body.TryGetProperty("messages", out var list)) return false;
-        if (list.ValueKind != JsonValueKind.Array)
-            throw new CanonicalErrorException(CanonicalError.InvalidRequest("O campo 'messages' deve ser uma lista."));
-
         var unsupported = false;
-        foreach (var m in list.EnumerateArray())
+        foreach (var m in list ?? [])
         {
-            var role = m.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
-            if (role is not ("user" or "assistant"))
+            if (m?.Role is not (Wire.User or Wire.Assistant))
                 throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'role' igual a 'user' ou 'assistant'."));
-            if (!m.TryGetProperty("content", out var content))
+            if (m.Content.ValueKind == JsonValueKind.Undefined)
                 throw new CanonicalErrorException(CanonicalError.InvalidRequest("Cada mensagem exige 'content'."));
-            var (text, bad) = ReadContent(content);
+            var (text, bad) = ReadContent(m.Content);
             unsupported |= bad;
-            messages.Add(new ChatMessage(role == "user" ? ChatRole.User : ChatRole.Assistant, text));
+            messages.Add(new ChatMessage(m.Role == Wire.User ? ChatRole.User : ChatRole.Assistant, text));
         }
         return unsupported;
     }
 
-    private static ChatOptions ReadOptions(JsonElement body)
+    private static ChatOptions ReadOptions(AnthropicRequest body) => new()
     {
-        var options = new ChatOptions();
-        if (body.TryGetProperty("max_tokens", out var max) && max.ValueKind == JsonValueKind.Number && max.TryGetInt32(out var mt))
-            options.MaxOutputTokens = mt;
-        if (body.TryGetProperty("temperature", out var temp) && temp.ValueKind == JsonValueKind.Number)
-            options.Temperature = (float)temp.GetDouble();
-        return options;
-    }
+        MaxOutputTokens = body.MaxTokens,
+        Temperature = body.Temperature is { } t ? (float)t : null,
+    };
 
     private static (string Text, bool Unsupported) ReadContent(JsonElement content)
     {
@@ -78,8 +66,8 @@ public static class AnthropicMapper
         var unsupported = false;
         foreach (var block in content.EnumerateArray())
         {
-            var type = block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var t) ? t.GetString() : null;
-            if (type == "text" && block.TryGetProperty("text", out var text)) parts.Add(text.GetString() ?? "");
+            var type = block.ValueKind == JsonValueKind.Object && block.TryGetProperty(Wire.Type, out var t) ? t.GetString() : null;
+            if (type == Wire.Text && block.TryGetProperty(Wire.Text, out var text)) parts.Add(text.GetString() ?? "");
             else unsupported = true;
         }
         return (string.Join("\n", parts), unsupported);
@@ -94,15 +82,20 @@ public static class AnthropicMapper
         return "end_turn";
     }
 
-    public static object ToResponse(RequestContext context) => new
+    public static MessageResponse ToResponse(RequestContext context) => new(
+        Id: "msg_" + context.RequestId.Replace("req_", ""),
+        Type: "message",
+        Role: Wire.Assistant,
+        Model: context.Model!.Alias,
+        Content: [new ContentBlock(Wire.Text, context.Response!.Text)],
+        StopReason: StopReason(context.Response.FinishReason),
+        StopSequence: null,
+        Usage: new UsageTokens(context.Usage!.InputTokens, context.Usage.OutputTokens));
+
+    /// <summary>Nomes de campos de bloco e papéis do formato da Anthropic (só a borda os conhece).</summary>
+    private static class Wire
     {
-        id = "msg_" + context.RequestId.Replace("req_", ""),
-        type = "message",
-        role = "assistant",
-        model = context.Model!.Alias,
-        content = new[] { new { type = "text", text = context.Response!.Text } },
-        stop_reason = StopReason(context.Response.FinishReason),
-        stop_sequence = (string?)null,
-        usage = new { input_tokens = context.Usage!.InputTokens, output_tokens = context.Usage.OutputTokens },
-    };
+        public const string Type = "type", Text = "text";
+        public const string User = "user", Assistant = "assistant";
+    }
 }

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Orbita.Dev.Cli;
 using Orbita.Gateway.IntegrationTests.Support;
@@ -57,12 +56,16 @@ public class DevCliTests : IDisposable
     private static GatewayFactory Factory(Dictionary<string, string?>? config = null) => new(omitAuthConfig: true, extraConfig: config);
 
     [Fact]
-    public async Task Ana_gets_a_review_and_the_gateway_audits_it_as_the_dev_front()
+    public async Task A_user_gets_a_review_and_the_gateway_audits_it_as_the_dev_front()
     {
+        // Tenant próprio: a auditoria do `vertice` é compartilhada com os outros testes (que rodam em paralelo e usam a Ana),
+        // então "a última linha da Ana" podia ser a de outro teste. Aqui só existe a linha deste Pedido.
+        await using var tenant = await TempTenant.CreateAsync(teamCap: 10m, quota: 10m);
         using var f = Factory();
         var calls = f.Simulated.Calls;
+        var env = new Dictionary<string, string?> { ["ORBITA_TOKEN"] = await f.DevTokenAsync(tenant.Sub(), tenant.Id, "orbita-dev") };
 
-        var run = await Review(f, "+linha-de-teste-integracao\n");
+        var run = await Review(f, "+linha-de-teste-integracao\n", env);
 
         Assert.Equal(0, run.Code);
         Assert.False(string.IsNullOrWhiteSpace(run.Out));
@@ -70,8 +73,8 @@ public class DevCliTests : IDisposable
         Assert.Contains(f.Simulated.LastTexts, t => t.Contains("+linha-de-teste-integracao"));
         Assert.Contains(f.Simulated.LastTexts, t => t.Contains("revisor de código"));
         Assert.Contains("Consumo do mês", run.Err);
-        Assert.Equal("Dev", await TempTenant.Scalar<string>("vertice",
-            $"SELECT frente FROM audit_log WHERE tenant_id = 'vertice' AND user_id = '{AnaSub}' ORDER BY \"timestamp\" DESC LIMIT 1"));
+        Assert.Equal(1, await tenant.ScalarAsync<long>($"SELECT COUNT(*) FROM audit_log WHERE tenant_id = '{tenant.Id}'"));
+        Assert.Equal("Dev", await tenant.ScalarAsync<string>($"SELECT frente FROM audit_log WHERE tenant_id = '{tenant.Id}'"));
     }
 
     [Fact]

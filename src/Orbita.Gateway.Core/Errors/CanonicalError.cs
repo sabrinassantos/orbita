@@ -20,10 +20,6 @@ public sealed record CanonicalError(int Status, string Code, string Message, int
     public static CanonicalError ProviderError(bool retryable = false) => new(502, ErrorCodes.ProviderError, "Erro no provedor do modelo.", Retryable: retryable);
     public static CanonicalError ProviderRateLimited(int? retryAfterSeconds = null) =>
         new(429, ErrorCodes.ProviderRateLimited, "O provedor do modelo limitou a vazão. Tente novamente em instantes.", retryAfterSeconds, Retryable: true);
-    public static CanonicalError BudgetExceeded(Budget.BudgetLimit limit) =>
-        new(429, ErrorCodes.BudgetExceeded,
-            limit == Budget.BudgetLimit.Quota ? "A Cota mensal do usuário foi esgotada." : "O Teto mensal da equipe foi esgotado.",
-            Limit: Budget.BudgetLimitNames.Of(limit));
     public static CanonicalError RateLimited(int retryAfterSeconds) =>
         new(429, ErrorCodes.RateLimited, "Muitos pedidos em pouco tempo. Aguarde e tente novamente.", retryAfterSeconds);
     public static CanonicalError ConcurrencyLimitExceeded() =>

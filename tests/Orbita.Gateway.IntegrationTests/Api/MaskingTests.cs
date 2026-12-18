@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using Orbita.Gateway.IntegrationTests.Support;
 
 namespace Orbita.Gateway.IntegrationTests.Api;

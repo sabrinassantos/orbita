@@ -28,7 +28,7 @@ public sealed class ResilientChatClient(IChatClient inner, ResilienceOptions opt
                 var wait = Backoff(ex.Error);
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, time, cancellationToken);
             }
-            catch (CanonicalErrorException ex) when (ex.Error is { Code: "provider_rate_limited", RetryAfterSeconds: null })
+            catch (CanonicalErrorException ex) when (ex.Error is { Code: ErrorCodes.ProviderRateLimited, RetryAfterSeconds: null })
             {
                 // O cliente precisa de um retry-after mesmo quando o Provedor não mandou: usa o teto de espera.
                 var fallback = Math.Max(1, (int)Math.Ceiling(options.RetryAfterCap.TotalSeconds));

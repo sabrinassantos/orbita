@@ -2,18 +2,6 @@ using Orbita.Gateway.Core.Errors;
 
 namespace Orbita.Gateway.Core.Audit;
 
-/// <summary>Opções <c>Orbita:Audit</c>.</summary>
-public sealed class AuditOptions
-{
-    public const string Section = "Orbita:Audit";
-
-    /// <summary>Pausa entre a primeira gravação que falhou e a segunda tentativa (só Pedido que chamou o Provedor).</summary>
-    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(50);
-
-    public IReadOnlyList<string> Validate() =>
-        RetryDelay < TimeSpan.Zero ? [$"{Section}:RetryDelay não pode ser negativo."] : [];
-}
-
 public static class AuditStatus
 {
     public const string Ok = "ok";
@@ -46,32 +34,4 @@ public static class AuditOutcome
     // erro (e não bloqueado): 5xx, limite do Provedor e cancelamento do cliente.
     private static bool IsProviderSide(CanonicalError error) =>
         error.Status >= 500 || error.Code is ErrorCodes.ProviderRateLimited or ErrorCodes.ClientCancelled;
-}
-
-/// <summary>Uma linha da Trilha de auditoria. Só metadados: nenhum campo guarda texto de prompt, resposta ou mensagem de erro.</summary>
-public sealed record AuditRecord(
-    string TenantId,
-    string RequestId,
-    DateTimeOffset Timestamp,
-    Guid? TeamId,
-    string? UserId,
-    string? Frente,
-    string? Alias,
-    string? Provider,
-    string? UpstreamModel,
-    string? RouteReason,
-    int? TokensIn,
-    int? TokensOut,
-    decimal? CostUsd,
-    string Status,
-    string? ErrorCode,
-    IReadOnlyDictionary<string, int> MaskedCounts);
-
-/// <summary>
-/// Registro de contingência: a linha de auditoria não pôde ser gravada num Pedido que chamou o Provedor. A implementação
-/// (na Api) escreve um log crítico com o marcador <c>audit_contingency</c>, só com metadados, e nunca conteúdo.
-/// </summary>
-public interface IAuditContingencyReporter
-{
-    void Report(AuditRecord record, Exception failure);
 }

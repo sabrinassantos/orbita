@@ -23,7 +23,7 @@ public class AuditTests
         { CanonicalError.ContextTooLarge(2, 1), "bloqueado", AuditFailurePolicy.FailClosed },
         { CanonicalError.AliasNotAllowed("x"), "bloqueado", AuditFailurePolicy.FailClosed },
         { CanonicalError.UserNotProvisioned(), "bloqueado", AuditFailurePolicy.FailClosed },
-        { CanonicalError.BudgetExceeded(BudgetLimit.Quota), "bloqueado", AuditFailurePolicy.FailClosed },
+        { BudgetErrors.Exceeded(BudgetLimit.Quota), "bloqueado", AuditFailurePolicy.FailClosed },
         { CanonicalError.RateLimited(1), "bloqueado", AuditFailurePolicy.FailClosed },
         { CanonicalError.ConcurrencyLimitExceeded(), "bloqueado", AuditFailurePolicy.FailClosed },
         { CanonicalError.ProviderError(), "erro", AuditFailurePolicy.RetryThenOriginal },
