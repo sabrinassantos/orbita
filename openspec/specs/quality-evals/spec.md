@@ -25,7 +25,7 @@ Atende à história 3. O conjunto SHALL ter 6 casos que cobrem: resumo sem inven
 - **THEN** o CPF tem dígitos verificadores válidos e o e-mail usa `example.com`
 
 ### Requirement: Os pedidos passam pelo Gateway, na equipe `Evals`
-Atende à história 2. O runner SHALL obter um token do `/dev/token` para o Usuário `Evals` (Tenant `vertice`, equipe `Evals`, Plano premium, Aplicação cliente fora da tabela de Frentes) e SHALL fazer todo pedido, do caso e do juiz, em `/v1/messages` pelo SDK oficial da Anthropic. O runner SHALL NOT referenciar `Core`, `Api` nem `Data`. O seed SHALL criar a equipe `Evals` com Teto da equipe obrigatório.
+Atende à história 2. O runner SHALL obter um token do `/dev/token` para o Usuário `Evals` (Tenant `vertice`, equipe `Evals`, Plano premium, Aplicação cliente fora da tabela de Frentes) e SHALL fazer todo pedido, do caso e do juiz, em `/v1/messages` pelo SDK oficial da Anthropic. O runner SHALL NOT referenciar `Core`, `Api` nem `Data`. O seed SHALL criar a equipe `Evals` com Teto da equipe obrigatório. O Tenant e o Usuário SHALL ter como padrão os do seed (`vertice` e o Usuário `Evals`) e PODEM ser trocados por `EVALS_TENANT` e `EVALS_USER_SUB`; vazias ou ausentes, valem os padrões. Existe para os testes automatizados rodarem num Tenant temporário, porque o gasto da equipe `Evals` do seed persiste no banco e esgota o Teto de 10 USD ao longo das execuções.
 
 #### Scenario: Custo isolado
 - **GIVEN** uma rodada concluída
@@ -213,6 +213,6 @@ Atende à história 3. O relatório e o log do runner SHALL NOT conter o texto d
 Atende às histórias 1 e 3. A lógica do runner (carga dos casos, escolha do alias do juiz, leitura do veredito, cálculo do gate, geração do relatório) SHALL ser coberta por testes automatizados que rodam no serviço `tests` sem chave; a **qualidade** das respostas SHALL NOT ser testada ali.
 
 #### Scenario: Rodada de ponta a ponta no Simulated
-- **GIVEN** o Gateway do `GatewayFactory` com o Simulated e o parâmetro de teste
+- **GIVEN** o Gateway do `GatewayFactory` com o Simulated, o parâmetro de teste e um Tenant temporário com equipe de Teto de 10 USD (`EVALS_TENANT` e `EVALS_USER_SUB`)
 - **WHEN** o runner executa os casos
-- **THEN** ele faz pedidos do caso e do juiz com tokens do Usuário `Evals` e gera o relatório, saindo com 0 (o gate não se aplica ao Simulated)
+- **THEN** ele faz pedidos do caso e do juiz com tokens desse Usuário e gera o relatório, saindo com 0 (o gate não se aplica ao Simulated), e o resultado não depende do gasto acumulado da equipe `Evals` do seed

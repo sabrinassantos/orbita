@@ -39,8 +39,16 @@ public class EvalsEndToEndTests : IDisposable
         return c;
     }
 
-    private Func<string, string?> Env(string runs = "3") => name => name switch
+    /// <summary>
+    /// O runner roda num Tenant temporário (Teto de 10 USD, saldo zerado): o usuário `Evals` do seed vive num banco que persiste
+    /// entre as execuções, e o gasto acumulado dele esgotava o Teto e interrompia a rodada antes da primeira chamada.
+    /// </summary>
+    private static Task<TempTenant> EvalsTenantAsync() => TempTenant.CreateAsync(teamCap: 10m, quota: 1000m);
+
+    private Func<string, string?> Env(TempTenant tenant, string runs = "3") => name => name switch
     {
+        "EVALS_TENANT" => tenant.Id,
+        "EVALS_USER_SUB" => tenant.Sub(),
         "EVALS_CASES_DIR" => CasesDir(),
         "EVALS_RESULTS_DIR" => _results,
         "EVALS_RUNS" => runs,
@@ -65,19 +73,20 @@ public class EvalsEndToEndTests : IDisposable
     [Fact]
     public async Task A_round_goes_through_the_real_pipeline_and_the_cost_lands_in_the_evals_team_only()
     {
+        await using var tenant = await EvalsTenantAsync();
         using var f = new GatewayFactory(omitAuthConfig: true, extraConfig: CheapPrices());
         var http = f.CreateClient();
         var ana = await DevToken(http, TestIssuer.AnaSub, "vertice");
         var bruno = await DevToken(http, TestIssuer.BrunoSub, "acme");
-        var evals = await DevToken(http, TestIssuer.EvalsSub, "vertice");
+        var evals = await DevToken(http, tenant.Sub(), tenant.Id);
         var (anaBefore, brunoBefore, evalsBefore) = (await TeamSpent(http, ana), await TeamSpent(http, bruno), await TeamSpent(http, evals));
         var calls = f.Simulated.Calls;
         var output = new StringWriter();
 
-        var code = await EvalApp.RunAsync(["--allow-simulated"], Env(), http, output, new DateOnly(2026, 12, 14));
+        var code = await EvalApp.RunAsync(["--allow-simulated"], Env(tenant), http, output, new DateOnly(2026, 12, 14));
 
         // 6 casos x 3 execuções x (caso + juiz), todos pelo Gateway real.
-        Assert.Equal(36, f.Simulated.Calls - calls);
+        Assert.True(f.Simulated.Calls - calls == 36, $"chamadas={f.Simulated.Calls - calls}; saída do runner:{Environment.NewLine}{output}");
         // Todo veredito do Simulated é inválido (não é JSON de juiz): o gate não se aplica, a rodada termina com 0 e grava o relatório.
         Assert.Equal(EvalApp.Passed, code);
         var report = File.ReadAllText(Assert.Single(Directory.GetFiles(_results)));
@@ -94,12 +103,13 @@ public class EvalsEndToEndTests : IDisposable
     [Fact]
     public async Task The_judge_request_goes_to_the_other_alias_through_the_real_gateway()
     {
+        await using var tenant = await EvalsTenantAsync();
         using var f = new GatewayFactory(omitAuthConfig: true, extraConfig: CheapPrices());
         var http = f.CreateClient();
         var modelIds = new List<string?>();
         f.Simulated.OnCall = () => { modelIds.Add(f.Simulated.LastModelId); return Task.CompletedTask; };
 
-        var env = Env(runs: "1");
+        var env = Env(tenant, runs: "1");
         await EvalApp.RunAsync(["--allow-simulated"], n => n == "EVALS_CASES_DIR" ? Path.Combine(_results, "cases") : env(n), http, new StringWriter());
         // (diretório de casos inexistente: recusado antes de qualquer pedido)
         Assert.Empty(modelIds);
@@ -107,10 +117,11 @@ public class EvalsEndToEndTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_results, "cases"));
         File.WriteAllText(Path.Combine(_results, "cases", "um.json"),
             """{"id":"um","front":"Office","alias":"orbita-economico","prompt":"oi","rubric":["x"],"max_tokens":50}""");
-        await EvalApp.RunAsync(["--allow-simulated"], n => n == "EVALS_CASES_DIR" ? Path.Combine(_results, "cases") : env(n), http, new StringWriter());
+        var log = new StringWriter();
+        await EvalApp.RunAsync(["--allow-simulated"], n => n == "EVALS_CASES_DIR" ? Path.Combine(_results, "cases") : env(n), http, log);
 
         // Duas chamadas: o caso (econômico) e o juiz (premium), com modelos de provedor diferentes.
-        Assert.Equal(2, modelIds.Count);
+        Assert.True(modelIds.Count == 2, $"chamadas={modelIds.Count}; saída do runner:{Environment.NewLine}{log}");
         Assert.NotEqual(modelIds[0], modelIds[1]);
     }
 }

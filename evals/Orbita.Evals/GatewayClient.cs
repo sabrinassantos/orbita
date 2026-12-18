@@ -16,7 +16,8 @@ public sealed class BudgetExceededException(string message) : Exception(message)
 public sealed class CallFailedException(string message) : Exception(message);
 
 /// <summary>Fala com o Gateway só por HTTP e pelo SDK oficial: sem referência a Core, Api ou Data.</summary>
-public sealed class GatewayClient(HttpClient http, string baseUrl, Func<TimeSpan, CancellationToken, Task>? delay = null)
+public sealed class GatewayClient(
+    HttpClient http, string baseUrl, Func<TimeSpan, CancellationToken, Task>? delay = null, string? tenant = null, string? userSub = null)
 {
     /// <summary>O Gateway limita pedidos por Usuário (30 por minuto por padrão): em <c>rate_limited</c> o runner espera e repete.</summary>
     public const int MaxRateLimitRetries = 4;
@@ -27,6 +28,10 @@ public sealed class GatewayClient(HttpClient http, string baseUrl, Func<TimeSpan
     public const string UserSub = "e0000000-0000-4000-8000-000000000003";
     public const string Tenant = "vertice";
     public const string ClientId = "orbita-evals";
+
+    // O Tenant e o Usuário `Evals` do seed são o padrão; os testes trocam por um Tenant temporário para não gastar o Teto do banco compartilhado.
+    private readonly string _tenant = string.IsNullOrWhiteSpace(tenant) ? Tenant : tenant;
+    private readonly string _userSub = string.IsNullOrWhiteSpace(userSub) ? UserSub : userSub;
 
     private AnthropicClient? _sdk;
     private string? _token;
@@ -52,7 +57,7 @@ public sealed class GatewayClient(HttpClient http, string baseUrl, Func<TimeSpan
 
     public async Task AuthenticateAsync(CancellationToken ct = default)
     {
-        using var r = await http.PostAsJsonAsync(Url("/dev/token"), new { sub = UserSub, tenant_id = Tenant, client_id = ClientId }, ct);
+        using var r = await http.PostAsJsonAsync(Url("/dev/token"), new { sub = _userSub, tenant_id = _tenant, client_id = ClientId }, ct);
         if (!r.IsSuccessStatusCode)
             throw new EvalConfigException($"Token de teste recusado pelo Gateway (HTTP {(int)r.StatusCode}). O /dev/token só existe em Development.");
         using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));

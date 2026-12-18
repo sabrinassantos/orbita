@@ -26,7 +26,7 @@ public static class EvalApp
 
             var cases = CaseLoader.Load(casesDir);
 
-            var gateway = new GatewayClient(http, baseUrl);
+            var gateway = new GatewayClient(http, baseUrl, tenant: env("EVALS_TENANT"), userSub: env("EVALS_USER_SUB"));
             await gateway.WaitReadyAsync(TimeSpan.FromSeconds(60));
             await gateway.AuthenticateAsync();
             var visible = await gateway.ListModelsAsync();
